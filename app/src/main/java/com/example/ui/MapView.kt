@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -80,6 +81,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -92,6 +94,7 @@ import com.example.data.Edge
 import com.example.data.EdgeEndpointKind
 import com.example.data.Todo
 import com.example.data.TodoItem
+import com.example.data.TextBox
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -115,6 +118,16 @@ private val todoTitleHeight = 24.dp
 private val todoDividerBlockHeight = 13.dp
 private val todoRowHeight = 36.dp
 private val todoAddRowHeight = 28.dp
+
+// Ukuran kotak text box (langkah 7, X4/X5) — SATU sumber untuk render
+// Board (TextBoxCardView di DroidCanvasScreen), demo sidebar, render node
+// Map (TextBoxNodeCard di bawah), dan pengukuran geometri Map
+// (textBoxSizePx), supaya port/hit-test selalu persis di tepi kotak yang
+// digambar: lebar mengikuti teks, maksimum 280dp lalu wrap; padding
+// 14dp × 8dp di dalam batas lebar itu.
+internal val textBoxMaxWidth = 280.dp
+internal val textBoxPaddingH = 14.dp
+internal val textBoxPaddingV = 8.dp
 
 // Tinggi thumbnail node gambar (R3): bila gambar utuh (Fit, default),
 // kotak menyesuaikan rasio media — lebar tetap 180dp, tinggi =
@@ -158,7 +171,10 @@ data class TodoItemDialogState(val todoId: Int, val item: TodoItem?)
 // ikut jumlah baris, with ports at the title center — so a todo can be an
 // edge endpoint (dot-to-dot) and can be dragged. Ketuk judul/baris/+
 // membuka dialognya masing-masing (dialog hidup di MapView ini);
-// centang di tiap baris men-toggle baris itu.
+// centang di tiap baris men-toggle baris itu. Text boxes (X5, K5) are
+// nodes too: the same label box as on the Board (width follows the text,
+// measured for geometry), ports at the box edges, tap opens the text
+// dialog; delete stays on the Board, like todos.
 //
 // Touch disambiguation (T7) — one awaitEachGesture loop for the whole Map
 // area, like the Board background handler, so no two detectors fight over
@@ -178,6 +194,7 @@ fun MapView(
     edges: List<Edge>,
     todos: List<Todo>,
     todoItems: List<TodoItem>,
+    textBoxes: List<TextBox>,
     viewModel: DroidCanvasViewModel,
     modifier: Modifier = Modifier
 ) {
@@ -227,6 +244,7 @@ fun MapView(
     val currentEdges by rememberUpdatedState(edges)
     val currentTodos by rememberUpdatedState(todos)
     val currentTodoItems by rememberUpdatedState(todoItems)
+    val currentTextBoxes by rememberUpdatedState(textBoxes)
 
     // Temp edge line while creating an edge (content coords), the pending
     // (from, to) endpoint pair for the type picker, and the edge awaiting delete.
@@ -250,6 +268,11 @@ fun MapView(
     var todoItemDraft by remember { mutableStateOf("") }
     var todoItemToDelete by remember { mutableStateOf<TodoItem?>(null) }
 
+    // Dialog ubah teks text box (X5, K6): dari ketuk node text box.
+    // Hapus text box hanya dari menu Board, seperti todo.
+    var textBoxDialog by remember { mutableStateOf<TextBox?>(null) }
+    var textBoxDraft by remember { mutableStateOf("") }
+
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = TextStyle(
         fontSize = 12.sp,
@@ -258,18 +281,48 @@ fun MapView(
     )
     val labelPillBackground = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f)
     val tempLineColor = MaterialTheme.colorScheme.onSurfaceVariant
+    // Gaya teks text box — sama dengan yang dirender TextBoxNodeCard dan
+    // kartu Board (bodyMedium), supaya hasil ukur = kotak yang digambar.
+    val textBoxStyle = MaterialTheme.typography.bodyMedium
 
-    // Semua node (gambar + todo) dalam SATU daftar terurut — gambar dulu,
-    // lalu todo — supaya slot grid awal tidak bertumpuk (T5). Dipakai badan
+    // Ukuran kotak text box dalam px konten (X5): teks diukur dengan gaya
+    // + batas lebar yang sama persis dengan render (lebar maks 280dp
+    // termasuk padding), lalu padding ditambahkan. Teks kosong dirender
+    // sebagai "Teks kosong", jadi itu yang diukur.
+    fun textBoxSizePx(text: String): Pair<Float, Float> {
+        val maxTextWidthPx = with(density) { (textBoxMaxWidth - textBoxPaddingH * 2).toPx() }
+        val layout = textMeasurer.measure(
+            text = text.ifEmpty { "Teks kosong" },
+            style = textBoxStyle,
+            constraints = Constraints(maxWidth = maxTextWidthPx.roundToInt())
+        )
+        val widthPx = layout.size.width + with(density) { (textBoxPaddingH * 2).toPx() }
+        val heightPx = layout.size.height + with(density) { (textBoxPaddingV * 2).toPx() }
+        return widthPx to heightPx
+    }
+
+    // Semua node (gambar + todo + text box) dalam SATU daftar terurut —
+    // gambar dulu, lalu todo, lalu text box — supaya slot grid awal tidak
+    // bertumpuk (T5) dan yang digambar terakhir ada di atas. Dipakai badan
     // MapView dan loop gesture (positionsOf di bawah). Tinggi kartu per
     // node (R1/R3): gambar ikut rasio thumbnail, todo ikut jumlah baris;
-    // port gambar di tengah thumbnail, port todo di tengah judul.
-    fun buildNodes(itemList: List<CanvasItem>, todoList: List<Todo>, itemRows: List<TodoItem>): List<MapNode> =
+    // port gambar di tengah thumbnail, port todo di tengah judul. Text
+    // box (X5): lebar+tinggi ikut teks terukur, port di tengah kotak;
+    // posisi tersimpan text box adalah TITIK TENGAH (X1), jadi di sini
+    // diubah ke kiri-atas seperti node lain — kecuali sentinel (0,0)
+    // yang harus tetap (0,0) supaya logika grid mengenalinya.
+    fun buildNodes(
+        itemList: List<CanvasItem>,
+        todoList: List<Todo>,
+        itemRows: List<TodoItem>,
+        textBoxList: List<TextBox>
+    ): List<MapNode> =
         itemList.map { item ->
             val cardH = with(density) { mapCardHeightDp(item, imageFull).toPx() }
             MapNode(
                 id = item.id, kind = EdgeEndpointKind.ITEM,
                 mapX = item.mapX, mapY = item.mapY,
+                widthPx = cardWidthPx,
                 heightPx = nodeHeightPx(item, cardH, noteGapPx, noteBubbleHeightPx, noteButtonSizePx),
                 cardHeightPx = cardH,
                 portYOffsetPx = with(density) { (mapThumbHeightDp(item, imageFull) / 2).toPx() }
@@ -280,9 +333,22 @@ fun MapView(
             MapNode(
                 id = todo.id, kind = EdgeEndpointKind.TODO,
                 mapX = todo.mapX, mapY = todo.mapY,
+                widthPx = cardWidthPx,
                 heightPx = cardH,
                 cardHeightPx = cardH,
                 portYOffsetPx = with(density) { (todoCardPadding + todoTitleHeight / 2).toPx() }
+            )
+        } + textBoxList.map { textBox ->
+            val (boxWidthPx, boxHeightPx) = textBoxSizePx(textBox.text)
+            val positioned = !(textBox.mapX == 0f && textBox.mapY == 0f)
+            MapNode(
+                id = textBox.id, kind = EdgeEndpointKind.TEXTBOX,
+                mapX = if (positioned) textBox.mapX - boxWidthPx / 2 else 0f,
+                mapY = if (positioned) textBox.mapY - boxHeightPx / 2 else 0f,
+                widthPx = boxWidthPx,
+                heightPx = boxHeightPx,
+                cardHeightPx = boxHeightPx,
+                portYOffsetPx = boxHeightPx / 2
             )
         }
 
@@ -310,9 +376,9 @@ fun MapView(
         // Node top-left positions in Map content coords (stored mapX/mapY,
         // or a deterministic grid slot when never positioned). Row tops
         // come from gridRowTopYPx, so rows grow with their tallest node.
-        val allNodes = buildNodes(items, todos, todoItems)
+        val allNodes = buildNodes(items, todos, todoItems, textBoxes)
         val positions = positionsOf(allNodes, columns)
-        val portYByEndpoint = allNodes.associate { MapEndpoint(it.kind, it.id) to it.portYOffsetPx }
+        val nodeByEndpoint = allNodes.associateBy { MapEndpoint(it.kind, it.id) }
 
         Box(
             modifier = Modifier
@@ -333,12 +399,12 @@ fun MapView(
                         fun toScreen(content: Offset) =
                             Offset(content.x * scaleAtDown + txAtDown, content.y * scaleAtDown + tyAtDown)
 
-                        // Topmost first: todos are drawn after items, so a
-                        // todo node is on top of an item node.
+                        // Topmost first: text boxes are drawn after todos,
+                        // todos after items, so later nodes are on top.
                         fun portEndpointAt(screenPos: Offset, nodes: List<MapNode>, posById: Map<MapEndpoint, Offset>): MapEndpoint? {
                             for (node in nodes.asReversed()) {
                                 val pos = posById[MapEndpoint(node.kind, node.id)] ?: continue
-                                val (left, right) = portCenters(pos, cardWidthPx, node.portYOffsetPx)
+                                val (left, right) = portCenters(pos, node.widthPx, node.portYOffsetPx)
                                 if ((toScreen(left) - screenPos).getDistance() <= portTouchRadiusPx) return MapEndpoint(node.kind, node.id)
                                 if ((toScreen(right) - screenPos).getDistance() <= portTouchRadiusPx) return MapEndpoint(node.kind, node.id)
                             }
@@ -349,7 +415,7 @@ fun MapView(
                             for (node in nodes.asReversed()) {
                                 val pos = posById[MapEndpoint(node.kind, node.id)] ?: continue
                                 val topLeft = toScreen(pos)
-                                val w = cardWidthPx * scaleAtDown
+                                val w = node.widthPx * scaleAtDown
                                 val h = node.cardHeightPx * scaleAtDown
                                 if (screenPos.x in topLeft.x..(topLeft.x + w) &&
                                     screenPos.y in topLeft.y..(topLeft.y + h)
@@ -392,15 +458,21 @@ fun MapView(
                             return null
                         }
 
-                        fun edgeAt(screenPos: Offset, edgeList: List<Edge>, posById: Map<MapEndpoint, Offset>, portYById: Map<MapEndpoint, Float>): Edge? {
+                        fun edgeAt(screenPos: Offset, edgeList: List<Edge>, posById: Map<MapEndpoint, Offset>, nodeById: Map<MapEndpoint, MapNode>): Edge? {
                             for (edge in edgeList) {
                                 val fromEndpoint = MapEndpoint(edge.fromKind, edge.fromItemId)
                                 val toEndpoint = MapEndpoint(edge.toKind, edge.toItemId)
                                 val fromPos = posById[fromEndpoint] ?: continue
                                 val toPos = posById[toEndpoint] ?: continue
-                                val fromPortY = portYById[fromEndpoint] ?: portYOffsetPx
-                                val toPortY = portYById[toEndpoint] ?: portYOffsetPx
-                                val curve = edgeCurve(fromPos, toPos, cardWidthPx, fromPortY, toPortY)
+                                val fromNode = nodeById[fromEndpoint]
+                                val toNode = nodeById[toEndpoint]
+                                val curve = edgeCurve(
+                                    fromPos, toPos,
+                                    fromNode?.widthPx ?: cardWidthPx,
+                                    toNode?.widthPx ?: cardWidthPx,
+                                    fromNode?.portYOffsetPx ?: portYOffsetPx,
+                                    toNode?.portYOffsetPx ?: portYOffsetPx
+                                )
                                 var minDist = Float.MAX_VALUE
                                 for (i in 0..24) {
                                     val pt = cubicPoint(i / 24f, curve.p0, curve.p1, curve.p2, curve.p3)
@@ -413,7 +485,7 @@ fun MapView(
 
                         val startList = currentItems
                         val startTodoList = currentTodos
-                        val startNodes = buildNodes(startList, startTodoList, currentTodoItems)
+                        val startNodes = buildNodes(startList, startTodoList, currentTodoItems, currentTextBoxes)
                         val startPositions = positionsOf(startNodes, currentColumns)
                         val sourceEndpoint = portEndpointAt(downScreen, startNodes, startPositions)
                         val controlsItem = if (sourceEndpoint == null) controlsAt(downScreen, startList, startPositions) else null
@@ -428,7 +500,7 @@ fun MapView(
                         val sourcePort = sourceEndpoint?.let { endpoint ->
                             val pos = startPositions[endpoint] ?: return@let null
                             val node = startNodes.find { it.kind == endpoint.kind && it.id == endpoint.id } ?: return@let null
-                            val (left, right) = portCenters(pos, cardWidthPx, node.portYOffsetPx)
+                            val (left, right) = portCenters(pos, node.widthPx, node.portYOffsetPx)
                             if ((toScreen(left) - downScreen).getDistance() <=
                                 (toScreen(right) - downScreen).getDistance()
                             ) left else right
@@ -480,12 +552,25 @@ fun MapView(
                                                     }
                                                     viewModel.updateMapPositionInMemory(targetItem, newX, newY)
                                                 }
-                                            } else {
+                                            } else if (targetEndpoint.kind == EdgeEndpointKind.TODO) {
                                                 val targetTodo = currentTodos.find { it.id == targetEndpoint.id }
                                                 if (targetTodo != null) {
                                                     // Tanpa snapshot undo: todo
                                                     // belum ikut snapshot (T7).
                                                     viewModel.updateTodoMapPositionInMemory(targetTodo, newX, newY)
+                                                }
+                                            } else {
+                                                // Text box (X5): newX/newY
+                                                // kiri-atas; yang disimpan
+                                                // titik tengah (X1).
+                                                val targetTextBox = currentTextBoxes.find { it.id == targetEndpoint.id }
+                                                val targetNode = startNodes.find { it.kind == targetEndpoint.kind && it.id == targetEndpoint.id }
+                                                if (targetTextBox != null && targetNode != null) {
+                                                    viewModel.updateTextBoxMapPositionInMemory(
+                                                        targetTextBox,
+                                                        newX + targetNode.widthPx / 2,
+                                                        newY + targetNode.cardHeightPx / 2
+                                                    )
                                                 }
                                             }
                                         }
@@ -541,19 +626,37 @@ fun MapView(
                                             val targetItem = currentItems.find { it.id == targetEndpoint.id }
                                             if (targetItem != null) viewModel.commitMapPosition(targetItem, newX, newY)
                                         }
-                                    } else {
+                                    } else if (targetEndpoint.kind == EdgeEndpointKind.TODO) {
                                         val targetTodo = currentTodos.find { it.id == targetEndpoint.id }
                                         if (targetTodo != null) viewModel.commitTodoMapPosition(targetTodo, newX, newY)
+                                    } else {
+                                        // Text box (X5): simpan titik tengah.
+                                        val targetTextBox = currentTextBoxes.find { it.id == targetEndpoint.id }
+                                        val targetNode = startNodes.find { it.kind == targetEndpoint.kind && it.id == targetEndpoint.id }
+                                        if (targetTextBox != null && targetNode != null) {
+                                            viewModel.commitTextBoxMapPosition(
+                                                targetTextBox,
+                                                newX + targetNode.widthPx / 2,
+                                                newY + targetNode.cardHeightPx / 2
+                                            )
+                                        }
                                     }
                                 }
-                                // Tap pada node (tanpa geser): single HD
-                                // seperti Board — node gambar yang diketuk
-                                // jadi HD; ketuk lagi = kembali thumbnail;
-                                // ketuk node lain = HD pindah. Todo tidak
-                                // kena (tidak ada gambarnya).
+                                // Tap pada node (tanpa geser): node gambar =
+                                // single HD seperti Board (ketuk lagi =
+                                // thumbnail, ketuk node lain = HD pindah);
+                                // node text box = dialog ubah teks (K6).
+                                // Todo tidak kena (anak-anaknya yang
+                                // menangani ketuk judul/baris/+).
                                 else if (!pastSlop && targetEndpoint?.kind == EdgeEndpointKind.ITEM) {
                                     viewModel.toggleMapHd(targetEndpoint.id)
                                     popNode = targetEndpoint.id to ((popNode?.second ?: 0) + 1)
+                                } else if (!pastSlop && targetEndpoint?.kind == EdgeEndpointKind.TEXTBOX) {
+                                    val tapped = currentTextBoxes.find { it.id == targetEndpoint.id }
+                                    if (tapped != null) {
+                                        textBoxDialog = tapped
+                                        textBoxDraft = tapped.text
+                                    }
                                 }
                             }
                             MapDragMode.EDGE_CREATE -> {
@@ -561,7 +664,7 @@ fun MapView(
                                 tempEdgeEnd = null
                                 val endList = currentItems
                                 val endTodoList = currentTodos
-                                val endNodes = buildNodes(endList, endTodoList, currentTodoItems)
+                                val endNodes = buildNodes(endList, endTodoList, currentTodoItems, currentTextBoxes)
                                 val endPositions = positionsOf(endNodes, currentColumns)
                                 // The release target is the whole visual
                                 // node (card + note controls below it), not
@@ -578,10 +681,10 @@ fun MapView(
                             MapDragMode.PAN -> {
                                 if (!pastSlop) {
                                     // Tap: hit-test the edge curves.
-                                    val endNodes = buildNodes(currentItems, currentTodos, currentTodoItems)
+                                    val endNodes = buildNodes(currentItems, currentTodos, currentTodoItems, currentTextBoxes)
                                     val endPositions = positionsOf(endNodes, currentColumns)
-                                    val endPortY = endNodes.associate { MapEndpoint(it.kind, it.id) to it.portYOffsetPx }
-                                    val hit = edgeAt(downScreen, currentEdges, endPositions, endPortY)
+                                    val endNodeById = endNodes.associateBy { MapEndpoint(it.kind, it.id) }
+                                    val hit = edgeAt(downScreen, currentEdges, endPositions, endNodeById)
                                     if (hit != null) edgeToDelete = hit
                                     // Tap di ruang kosong (bukan garis): HD
                                     // kembali ke thumbnail.
@@ -626,9 +729,15 @@ fun MapView(
                         val toEndpoint = MapEndpoint(edge.toKind, edge.toItemId)
                         val fromPos = positions[fromEndpoint] ?: continue
                         val toPos = positions[toEndpoint] ?: continue
-                        val fromPortY = portYByEndpoint[fromEndpoint] ?: portYOffsetPx
-                        val toPortY = portYByEndpoint[toEndpoint] ?: portYOffsetPx
-                        val curve = edgeCurve(fromPos, toPos, cardWidthPx, fromPortY, toPortY)
+                        val fromNode = nodeByEndpoint[fromEndpoint]
+                        val toNode = nodeByEndpoint[toEndpoint]
+                        val curve = edgeCurve(
+                            fromPos, toPos,
+                            fromNode?.widthPx ?: cardWidthPx,
+                            toNode?.widthPx ?: cardWidthPx,
+                            fromNode?.portYOffsetPx ?: portYOffsetPx,
+                            toNode?.portYOffsetPx ?: portYOffsetPx
+                        )
                         val type = ConnectionType.fromName(edge.type)
                         val path = Path().apply {
                             moveTo(curve.p0.x, curve.p0.y)
@@ -702,6 +811,19 @@ fun MapView(
                             todoItemDialog = TodoItemDialogState(clicked.id, null)
                             todoItemDraft = ""
                         },
+                        modifier = Modifier.offset {
+                            IntOffset(position.x.roundToInt(), position.y.roundToInt())
+                        }
+                    )
+                }
+                // Text box nodes (X5, K5): kotak label yang sama seperti
+                // Board (lebar mengikuti teks) + port di tepi kotak.
+                // Ketuk node = dialog ubah teks (loop gesture di atas);
+                // tidak ada anak yang bisa diketuk di dalam kotak.
+                textBoxes.forEach { textBox ->
+                    val position = positions[MapEndpoint(EdgeEndpointKind.TEXTBOX, textBox.id)] ?: return@forEach
+                    TextBoxNodeCard(
+                        textBox = textBox,
                         modifier = Modifier.offset {
                             IntOffset(position.x.roundToInt(), position.y.roundToInt())
                         }
@@ -1025,17 +1147,71 @@ fun MapView(
                 }
             )
         }
+
+        // Dialog ubah teks text box (X5, K6): dari ketuk node text box.
+        // Enter = baris baru; simpan kosong dibolehkan. Hapus hanya dari
+        // Board (menu long-press), sama seperti todo.
+        val textBoxTarget = textBoxDialog
+        if (textBoxTarget != null) {
+            AlertDialog(
+                onDismissRequest = { textBoxDialog = null },
+                title = {
+                    Text(
+                        text = "Ubah teks",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                text = {
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        OutlinedTextField(
+                            value = textBoxDraft,
+                            onValueChange = { textBoxDraft = it },
+                            label = { Text("Teks") },
+                            placeholder = { Text("Tulis teks...") },
+                            minLines = 3,
+                            maxLines = 8,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("map_text_box_input")
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val fresh = currentTextBoxes.find { it.id == textBoxTarget.id } ?: textBoxTarget
+                            viewModel.updateTextBox(fresh, textBoxDraft)
+                            textBoxDialog = null
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { textBoxDialog = null }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
     }
 }
 
-// Satu node di Map (T5): gambar atau todo. Tinggi visual penuh sudah
-// dihitung pemanggil (gambar: kartu + kontrol note; todo: kartu saja),
-// jadi grid dan hit-test tidak perlu tahu jenis node-nya.
+// Satu node di Map (T5; X5 text box): gambar, todo, atau text box.
+// Lebar + tinggi visual penuh sudah dihitung pemanggil (gambar/todo:
+// 180dp; text box: ikut teks terukur), jadi grid dan hit-test tidak perlu
+// tahu jenis node-nya. mapX/mapY di sini selalu KIRI-ATAS kartu (text box
+// diubah dari titik tengahnya di buildNodes).
 private data class MapNode(
     val id: Int,
-    val kind: String, // EdgeEndpointKind.ITEM / TODO
+    val kind: String, // EdgeEndpointKind.ITEM / TODO / TEXTBOX
     val mapX: Float,
     val mapY: Float,
+    val widthPx: Float, // lebar kartu (180dp, atau lebar kotak text box)
     val heightPx: Float, // tinggi visual penuh (kartu + kontrol bawah, bila ada)
     val cardHeightPx: Float, // tinggi kartu saja (daerah hit-test node)
     val portYOffsetPx: Float // jarak tengah port dari atas kartu
@@ -1129,25 +1305,27 @@ private fun portCenters(
         Offset(nodePos.x + cardWidthPx, nodePos.y + portYOffsetPx)
 
 // A cubic bezier between two nodes (K5): from the facing port of the first
-// node to the facing port of the second. Control points run along the axis
+// node to the facing port of the second. Lebar tiap node sendiri-sendiri
+// (X5: kotak text box tidak 180dp). Control points run along the axis
 // of greater separation so the curve stays smooth in both orientations.
 private data class EdgeCurve(val p0: Offset, val p1: Offset, val p2: Offset, val p3: Offset)
 
 private fun edgeCurve(
     fromPos: Offset,
     toPos: Offset,
-    cardWidthPx: Float,
+    fromWidthPx: Float,
+    toWidthPx: Float,
     fromPortYOffsetPx: Float,
     toPortYOffsetPx: Float
 ): EdgeCurve {
-    val fromCenterX = fromPos.x + cardWidthPx / 2
-    val toCenterX = toPos.x + cardWidthPx / 2
+    val fromCenterX = fromPos.x + fromWidthPx / 2
+    val toCenterX = toPos.x + toWidthPx / 2
     val (p0, p3) = if (fromCenterX <= toCenterX) {
-        Offset(fromPos.x + cardWidthPx, fromPos.y + fromPortYOffsetPx) to
+        Offset(fromPos.x + fromWidthPx, fromPos.y + fromPortYOffsetPx) to
             Offset(toPos.x, toPos.y + toPortYOffsetPx)
     } else {
         Offset(fromPos.x, fromPos.y + fromPortYOffsetPx) to
-            Offset(toPos.x + cardWidthPx, toPos.y + toPortYOffsetPx)
+            Offset(toPos.x + toWidthPx, toPos.y + toPortYOffsetPx)
     }
     val dx = p3.x - p0.x
     val dy = p3.y - p0.y
@@ -1535,6 +1713,74 @@ fun TodoNodeCard(
                 .background(MaterialTheme.colorScheme.surface)
                 .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag("map_todo_port_right_${todo.id}")
+        )
+    }
+}
+
+// Node text box di Map (langkah 7, X5; K5): kotak label yang SAMA seperti
+// Board — container membulat primaryContainer, lebar mengikuti teks
+// (maks textBoxMaxWidth lalu wrap), teks tengah bodyMedium, kosong →
+// "Teks kosong" pudar. Port 12dp di tepi kiri/kanan setinggi tengah
+// kotak. Ukuran kotak diukur di MapView (textBoxSizePx) dengan konstanta
+// yang sama, jadi port geometri persis di tepi kotak ini. Ketuk node =
+// dialog ubah teks dan drag = geser node, keduanya ditangani loop
+// gesture MapView (tidak ada anak yang bisa diketuk di sini); hapus
+// hanya dari Board.
+@Composable
+fun TextBoxNodeCard(
+    textBox: TextBox,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .testTag("map_text_box_node_${textBox.id}")
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = textBoxMaxWidth)
+                .background(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = textBoxPaddingH, vertical = textBoxPaddingV)
+        ) {
+            if (textBox.text.isEmpty()) {
+                Text(
+                    text = "Teks kosong",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            } else {
+                Text(
+                    text = textBox.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+        // Port kiri/kanan setinggi tengah kotak (tengah port persis di
+        // tepi kotak: geser setengah ukuran port 12dp ke luar).
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = (-6).dp)
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .testTag("map_text_box_port_left_${textBox.id}")
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .offset(x = 6.dp)
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .testTag("map_text_box_port_right_${textBox.id}")
         )
     }
 }

@@ -2106,7 +2106,8 @@ class DroidCanvasViewModel(
     fun fitToContent(viewportWidth: Float, viewportHeight: Float, density: Float, isMapMode: Boolean = false) {
         val items = canvasItems.value
         val todoList = todos.value
-        if (items.isEmpty() && todoList.isEmpty()) {
+        val textBoxList = textBoxes.value
+        if (items.isEmpty() && todoList.isEmpty() && textBoxList.isEmpty()) {
             resetZoom(isMapMode)
             return
         }
@@ -2151,6 +2152,24 @@ class DroidCanvasViewModel(
                 if (right > maxX) maxX = right
                 if (bottom > maxY) maxY = bottom
             }
+            // Text box (X5): posisi Map = titik tengah; ukuran persisnya
+            // diukur di MapView (ikut teks), di sini dipakai perkiraan
+            // setengah ukuran maksimum (lebar 280dp, tinggi ~120dp) —
+            // batas selalu memuat kotaknya, kadang agak longgar.
+            textBoxList.forEach { textBox ->
+                if (textBox.mapX == 0f && textBox.mapY == 0f) return@forEach
+                val halfW = 140f * density
+                val halfH = 60f * density
+                val left = textBox.mapX - halfW
+                val top = textBox.mapY - halfH
+                val right = textBox.mapX + halfW
+                val bottom = textBox.mapY + halfH
+
+                if (left < minX) minX = left
+                if (top < minY) minY = top
+                if (right > maxX) maxX = right
+                if (bottom > maxY) maxY = bottom
+            }
         } else {
             items.forEach { item ->
                 val itemWidthPx = item.width * item.scale
@@ -2160,6 +2179,21 @@ class DroidCanvasViewModel(
                 val top = item.posY
                 val right = item.posX + itemWidthPx
                 val bottom = item.posY + itemHeightPx
+
+                if (left < minX) minX = left
+                if (top < minY) minY = top
+                if (right > maxX) maxX = right
+                if (bottom > maxY) maxY = bottom
+            }
+            // Text box di Board (X5): posisi = titik tengah; perkiraan
+            // setengah ukuran maksimum yang sama seperti cabang Map.
+            textBoxList.forEach { textBox ->
+                val halfW = 140f * density
+                val halfH = 60f * density
+                val left = textBox.posX - halfW
+                val top = textBox.posY - halfH
+                val right = textBox.posX + halfW
+                val bottom = textBox.posY + halfH
 
                 if (left < minX) minX = left
                 if (top < minY) minY = top

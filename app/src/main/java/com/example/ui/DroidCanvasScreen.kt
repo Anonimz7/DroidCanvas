@@ -819,6 +819,7 @@ fun DroidCanvasScreen(
                     edges = edges,
                     todos = todos,
                     todoItems = todoItems,
+                    textBoxes = textBoxes,
                     viewModel = viewModel,
                     modifier = Modifier.fillMaxSize()
                 )
@@ -4568,12 +4569,12 @@ fun TextBoxCardView(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 280.dp)
+                .widthIn(max = textBoxMaxWidth)
                 .background(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(12.dp)
                 )
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = textBoxPaddingH, vertical = textBoxPaddingV)
         ) {
             if (textBox.text.isEmpty()) {
                 Text(
@@ -6449,7 +6450,7 @@ fun SidebarContent(
                                                     color = MaterialTheme.colorScheme.primaryContainer,
                                                     shape = RoundedCornerShape(12.dp)
                                                 )
-                                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                                .padding(horizontal = textBoxPaddingH, vertical = textBoxPaddingV)
                                         ) {
                                             Text(
                                                 text = "Contoh teks",
