@@ -1,8 +1,8 @@
 # Text box — label teks di kanvas (langkah 7)
 
 > **Status:** dirancang 2026-12-17 (keputusan K1–K8 disetujui user);
-> X1 (data) + X2 (ViewModel) selesai 2026-12-17 — fase X3–X7 di §5,
-> satu fase per persetujuan user (pola Todo). ADR-028.
+> X1 (data) + X2 (ViewModel) + X3 (UI tambah) selesai 2026-12-17 — fase
+> X4–X7 di §5, satu fase per persetujuan user (pola Todo). ADR-028.
 
 ## 1. Konsep dalam satu paragraf
 
@@ -103,10 +103,11 @@ seperti todo, termasuk edge-nya.
 
 ### 4.3 UI tampil — Board & Map
 
-- **Board:** kartu container membulat berlatar (warna/bentuk persis
-  diputuskan di X4; arah: beda dari kartu todo supaya terbaca sebagai
-  label), lebar mengikuti teks dengan batas `widthIn(max = 280.dp)`, teks
-  di tengah (`bodyMedium`), kosong → "Teks kosong" pudar. Jangkar tengah
+- **Board:** kartu container membulat berlatar `primaryContainer` (teks
+  `onPrimaryContainer` — diputuskan di X3, demo sidebar memakai warna yang
+  sama; beda dari kartu todo supaya terbaca sebagai label), lebar
+  mengikuti teks dengan batas `widthIn(max = 280.dp)`, teks di tengah
+  (`bodyMedium`), kosong → "Teks kosong" pudar. Jangkar tengah
   (`graphicsLayer` translasi −setengah ukuran, pola `TodoCardView`) —
   kotak tumbuh simetris saat teks berubah. Loop gesture meniru
   `TodoCardView` pasca-ADR-026: geser dari mana saja (satu tulis DB saat
@@ -151,7 +152,7 @@ laporan jujur (kompilasi terbukti ≠ perilaku terbukti; uji perangkat di X7).
 |---|---|---|---|
 | X1 | Data | Entitas `TextBox` + `TextBoxDao` + migrasi 13→14 + kind `TEXTBOX` + cascade repository + wiring `MainActivity` (§4.1) | **Selesai 2026-12-17** (kode; kompilasi via build Actions, migrasi di data nyata = X7) |
 | X2 | ViewModel | Aliran `textBoxes` (db + override posisi Map, pola todo) + CRUD + `addTextBoxAtCenter` + posisi Board/Map; tanpa snapshot undo (§6) | **Selesai 2026-12-17** (kode; kompilasi via build Actions) |
-| X3 | UI tambah | Seksi TEXT BOX di bawah TODO + demo + Blank + konfirmasi + dialog teks (§4.2) | Belum |
+| X3 | UI tambah | Seksi TEXT BOX di bawah TODO + demo + Blank + konfirmasi + dialog teks (§4.2) | **Selesai 2026-12-17** (kode; kompilasi via build Actions; kotak di kanvas = X4) |
 | X4 | Board | Kartu container mengikuti teks + geser/ketuk/long-press + dialog ubah + hapus konfirmasi (§4.3) | Belum |
 | X5 | Map | Node + port + lebar per node di geometri + edge ke/dari text box + ketuk ubah teks (§4.3) | Belum |
 | X6 | Save/Open | `textBoxes[]` + kind `TEXTBOX` di Saver/Opener + skema/contoh manifest + unit test round-trip & penolakan (§4.4) | Belum |

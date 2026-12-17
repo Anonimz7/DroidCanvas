@@ -4720,6 +4720,7 @@ fun SidebarContent(
     val drawingStrokes by viewModel.drawingStrokes.collectAsState()
     val todos by viewModel.todos.collectAsState()
     val todoItems by viewModel.todoItems.collectAsState()
+    val textBoxes by viewModel.textBoxes.collectAsState()
     val isDrawModeEnabled = viewModel.isDrawModeEnabled
     val currentWidth = viewModel.drawingWidth
     val currentColor = viewModel.drawingColor
@@ -4742,6 +4743,13 @@ fun SidebarContent(
     var todoTitleId by remember { mutableStateOf<Long?>(null) }
     var todoTitleDraft by remember { mutableStateOf("") }
     val todoScope = rememberCoroutineScope()
+    // Text box (langkah 7, X3): lipat/buka seksi TEXT BOX (K1) + status
+    // dialog tambah text box (konfirmasi + isi teks), cermin todo di atas.
+    var isTextBoxExpanded by remember { mutableStateOf(true) }
+    var textBoxConfirm by remember { mutableStateOf(false) }
+    var textBoxTextId by remember { mutableStateOf<Long?>(null) }
+    var textBoxTextDraft by remember { mutableStateOf("") }
+    val textBoxScope = rememberCoroutineScope()
 
     // Active Tab State
     var selectedTab by remember { mutableStateOf(SidebarTab.BOARD) }
@@ -6122,6 +6130,195 @@ fun SidebarContent(
                                 },
                                 dismissButton = {
                                     TextButton(onClick = { todoTitleId = null }) {
+                                        Text("Cancel")
+                                    }
+                                }
+                            )
+                        }
+
+                        // Section 8: Text box (langkah 7, X3) — sibling
+                        // seksi TODO, DI LUAR gate draw mode (K8): pemilih
+                        // Text box bekerja walau draw mode mati.
+                        SidebarSectionHeader(
+                            title = "TEXT BOX",
+                            isExpanded = isTextBoxExpanded,
+                            onToggle = { isTextBoxExpanded = !isTextBoxExpanded }
+                        )
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isTextBoxExpanded,
+                            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                // Demo desain text box (K3/K4): pratinjau
+                                // statis labelnya — container membulat
+                                // berlatar primaryContainer, teks di
+                                // tengah. Bukan template yang bisa dipakai;
+                                // hanya blank text box yang disediakan.
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .background(
+                                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = "Contoh teks",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                            )
+                                        }
+                                        Text(
+                                            text = "Demo — hanya Blank Text Box di bawah yang bisa dipakai",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                        )
+                                    }
+                                }
+
+                                // Blank Text Box — satu-satunya entri yang
+                                // bisa dipakai (K4). Ketuk → dialog
+                                // konfirmasi.
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { textBoxConfirm = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "Add blank text box",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        Column {
+                                            Text(
+                                                text = "Blank Text Box",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            Text(
+                                                text = "Text box kosong — isi manual",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Dialog konfirmasi tambah text box (K4): muncul
+                        // setiap kali Blank Text Box diketuk; "ya" → sisip
+                        // di tengah tampilan, lalu buka dialog isi teks.
+                        if (textBoxConfirm) {
+                            AlertDialog(
+                                onDismissRequest = { textBoxConfirm = false },
+                                title = {
+                                    Text(
+                                        text = "Tambah text box?",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                text = {
+                                    Text("Text box kosong akan muncul di tengah tampilan. Isi teksnya setelah itu.")
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            textBoxConfirm = false
+                                            textBoxScope.launch {
+                                                val id = viewModel.addTextBoxAtCenter("", viewportWidth, viewportHeight)
+                                                if (id != null) {
+                                                    textBoxTextId = id
+                                                    textBoxTextDraft = ""
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Tambah", fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { textBoxConfirm = false }) {
+                                        Text("Batal")
+                                    }
+                                }
+                            )
+                        }
+
+                        // Dialog isi teks text box (pola dialog judul
+                        // todo): dibuka langsung setelah text box
+                        // disisipkan; Enter = baris baru (K2); simpan
+                        // kosong dibolehkan (diisi belakangan).
+                        val textBoxTextTarget = textBoxes.find { it.id.toLong() == textBoxTextId }
+                        if (textBoxTextTarget != null) {
+                            AlertDialog(
+                                onDismissRequest = { textBoxTextId = null },
+                                title = {
+                                    Text(
+                                        text = "Isi text box",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                text = {
+                                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                                        OutlinedTextField(
+                                            value = textBoxTextDraft,
+                                            onValueChange = { textBoxTextDraft = it },
+                                            label = { Text("Teks") },
+                                            placeholder = { Text("Tulis teks...") },
+                                            minLines = 3,
+                                            maxLines = 8,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("text_box_input")
+                                        )
+                                    }
+                                },
+                                confirmButton = {
+                                    Button(
+                                        onClick = {
+                                            viewModel.updateTextBox(textBoxTextTarget, textBoxTextDraft)
+                                            textBoxTextId = null
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Save", fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { textBoxTextId = null }) {
                                         Text("Cancel")
                                     }
                                 }
