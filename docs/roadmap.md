@@ -133,7 +133,7 @@ Rancangan: [designs/map.md](designs/map.md)
   format Save/Open sudah mencakup data Map (lihat langkah 1, T10 di
   `designs/save-open.md`).
 
-### 6. Todo berbasis kanvas — objek kanvas (dirancang 2026-11-19, belum dibangun)
+### 6. Todo berbasis kanvas — objek kanvas (selesai, teruji perangkat 2026-11-19/20)
 
 Rancangan: [designs/todo.md](designs/todo.md)
 
@@ -148,6 +148,23 @@ Rancangan: [designs/todo.md](designs/todo.md)
 - Butuh migrasi 10→11 (tabel `todos` + `mapX`/`mapY` per todo) dan
   keputusan model edge sebelum T5 (todo sebagai ujung edge); format
   Save/Open bertambah `todos[]` opsional, `formatVersion` tetap 1.
+
+### 7. Text box — label teks di kanvas (dirancang 2026-12-17, belum dibangun)
+
+Rancangan: [designs/text-box.md](designs/text-box.md)
+
+> **Dirancang 2026-12-17 (belum dibangun):** text box = objek kanvas
+> berisi teks saja, bentuk label Mermaid/button (container membulat
+> berlatar, ukuran mengikuti teks, Enter = baris baru, batas lebar
+> ±280dp). Seksi TEXT BOX di tab Paint di bawah TODO; tambah lewat ketuk
+> + konfirmasi, posisi awal tengah tampilan; di Map node berkotak sama
+> seperti Board yang bisa di-connect dot-to-dot seperti todo/gambar.
+
+- `designs/text-box.md` (keputusan K1–K8 disetujui user 2026-12-17,
+  to-do X1–X7).
+- Butuh migrasi 13→14 (tabel `text_boxes`) dan kind edge baru `TEXTBOX`
+  (tanpa perubahan skema `edges`); format Save/Open bertambah
+  `textBoxes[]` opsional, `formatVersion` tetap 1.
 
 ### Pekerjaan fondasi (jalan bersamaan, sebelum rilis publik)
 

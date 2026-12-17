@@ -32,6 +32,7 @@ Aturan pemeliharaan:
 | [designs/grayscale.md](designs/grayscale.md) | Rancangan grayscale toggle (langkah 4) |
 | [designs/map.md](designs/map.md) | Rancangan Map view — node graph di atas Board (langkah 5) |
 | [designs/todo.md](designs/todo.md) | Rancangan Todo berbasis kanvas — objek kanvas seperti gambar & goresan (langkah 6) |
+| [designs/text-box.md](designs/text-box.md) | Rancangan Text box — label teks di kanvas, node Map yang bisa dihubungkan (langkah 7) |
 
 ## Proyek dalam satu paragraf
 
