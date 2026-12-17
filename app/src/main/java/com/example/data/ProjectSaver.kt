@@ -38,6 +38,9 @@ import java.util.zip.ZipOutputStream
  *   (kunci join edge + baris; todo tidak punya berkas gambar), `todos[]`
  *   berisi `title` + posisi + `items[]` bersarang; edge menulis
  *   `fromKind`/`toKind` (`ITEM`/`TODO`) dan ujungnya di-resolve per kind.
+ * - Text box (X6, ADR-028) ikut ditulis dengan pola yang sama: `uuid`
+ *   baru per Save (kunci join edge), `textBoxes[]` berisi `text` +
+ *   posisi; kind edge `TEXTBOX`.
  * - Berkas gambar disalin byte-per-byte (tidak di-decode).
  * - Gagal cepat: edge yang merujuk item/todo di luar daftar, kind edge
  *   yang tak dikenal, type edge yang tak dikenal, atau berkas sumber
@@ -73,20 +76,22 @@ object ProjectSaver {
      *   masuk manifest (kolom mati dikecualikan, K1).
      * @param items semua item papan (urutannya dipertahankan di manifest).
      * @param edges garis Map; tiap ujung merujuk ke item (`fromKind`/
-     *   `toKind` = `ITEM`) atau todo (`TODO`), `type` harus salah satu
-     *   nama [ConnectionType].
+     *   `toKind` = `ITEM`), todo (`TODO`), atau text box (`TEXTBOX`),
+     *   `type` harus salah satu nama [ConnectionType].
      * @param todos semua todo papan (T6, K11); tiap todo mendapat `uuid`
      *   baru per Save sebagai kunci join edge + baris.
      * @param todoItems semua baris todo papan (dikelompokkan ke todo
      *   pemiliknya lewat `todoId`; urutan dipertahankan di manifest).
+     * @param textBoxes semua text box papan (X6); tiap text box mendapat
+     *   `uuid` baru per Save sebagai kunci join edge.
      * @param strokes goresan papan (boleh kosong).
      * @param boardCamera kamera Board saat Save (dari ViewModel/prefs).
      * @param mapCamera kamera Map saat Save (dari ViewModel/prefs).
      * @param appVersion versi aplikasi penulis, mis. `BuildConfig.VERSION_NAME`.
      * @param outputFile berkas tujuan; direktori induk dibuat bila belum ada.
-     * @throws IllegalArgumentException bila edge merujuk item/todo yang
-     *   tidak ada, kind edge tak dikenal, type edge tak dikenal, atau
-     *   berkas gambar sumber tidak ada.
+     * @throws IllegalArgumentException bila edge merujuk item/todo/text
+     *   box yang tidak ada, kind edge tak dikenal, type edge tak dikenal,
+     *   atau berkas gambar sumber tidak ada.
      */
     fun save(
         board: Board,
@@ -94,6 +99,7 @@ object ProjectSaver {
         edges: List<Edge>,
         todos: List<Todo> = emptyList(),
         todoItems: List<TodoItem> = emptyList(),
+        textBoxes: List<TextBox> = emptyList(),
         strokes: List<SavedStroke>,
         boardCamera: CameraState,
         mapCamera: CameraState,
@@ -117,28 +123,49 @@ object ProjectSaver {
             uuid to todo
         }
 
+        // Satu uuid baru per text box (X6) — kunci join edge di manifest;
+        // text box tidak punya berkas gambar.
+        val uuidByTextBoxId = LinkedHashMap<Int, String>(textBoxes.size)
+        val textBoxEntries = textBoxes.map { textBox ->
+            val uuid = UUID.randomUUID().toString()
+            uuidByTextBoxId[textBox.id] = uuid
+            uuid to textBox
+        }
+
         // Gagal cepat, sebelum ada byte yang ditulis.
-        fun uuidOf(kind: String, id: Int): String? =
-            if (kind == EdgeEndpointKind.ITEM) uuidByItemId[id] else uuidByTodoId[id]
+        fun uuidOf(kind: String, id: Int): String? = when (kind) {
+            EdgeEndpointKind.ITEM -> uuidByItemId[id]
+            EdgeEndpointKind.TODO -> uuidByTodoId[id]
+            EdgeEndpointKind.TEXTBOX -> uuidByTextBoxId[id]
+            else -> null
+        }
+
+        fun kindName(kind: String): String = when (kind) {
+            EdgeEndpointKind.ITEM -> "item"
+            EdgeEndpointKind.TODO -> "todo"
+            else -> "text box"
+        }
 
         for (edge in edges) {
             require(
-                edge.fromKind == EdgeEndpointKind.ITEM || edge.fromKind == EdgeEndpointKind.TODO
+                edge.fromKind == EdgeEndpointKind.ITEM ||
+                    edge.fromKind == EdgeEndpointKind.TODO ||
+                    edge.fromKind == EdgeEndpointKind.TEXTBOX
             ) {
                 "Edge ${edge.id} punya fromKind tak dikenal: '${edge.fromKind}'"
             }
             require(
-                edge.toKind == EdgeEndpointKind.ITEM || edge.toKind == EdgeEndpointKind.TODO
+                edge.toKind == EdgeEndpointKind.ITEM ||
+                    edge.toKind == EdgeEndpointKind.TODO ||
+                    edge.toKind == EdgeEndpointKind.TEXTBOX
             ) {
                 "Edge ${edge.id} punya toKind tak dikenal: '${edge.toKind}'"
             }
             require(uuidOf(edge.fromKind, edge.fromItemId) != null) {
-                val what = if (edge.fromKind == EdgeEndpointKind.ITEM) "item" else "todo"
-                "Edge ${edge.id} merujuk ke $what ${edge.fromItemId} yang tidak ada di papan '${board.name}'"
+                "Edge ${edge.id} merujuk ke ${kindName(edge.fromKind)} ${edge.fromItemId} yang tidak ada di papan '${board.name}'"
             }
             require(uuidOf(edge.toKind, edge.toItemId) != null) {
-                val what = if (edge.toKind == EdgeEndpointKind.ITEM) "item" else "todo"
-                "Edge ${edge.id} merujuk ke $what ${edge.toItemId} yang tidak ada di papan '${board.name}'"
+                "Edge ${edge.id} merujuk ke ${kindName(edge.toKind)} ${edge.toItemId} yang tidak ada di papan '${board.name}'"
             }
             require(ConnectionType.entries.any { it.name == edge.type }) {
                 "Edge ${edge.id} punya type tak dikenal: '${edge.type}'"
@@ -154,8 +181,8 @@ object ProjectSaver {
         }
 
         val manifest = buildManifest(
-            board, entries, edges, todoEntries, todoItems, strokes,
-            boardCamera, mapCamera, appVersion, uuidByItemId, uuidByTodoId
+            board, entries, edges, todoEntries, todoItems, textBoxEntries, strokes,
+            boardCamera, mapCamera, appVersion, uuidByItemId, uuidByTodoId, uuidByTextBoxId
         )
 
         outputFile.parentFile?.mkdirs()
@@ -177,12 +204,14 @@ object ProjectSaver {
         edges: List<Edge>,
         todoEntries: List<Pair<String, Todo>>,
         todoItems: List<TodoItem>,
+        textBoxEntries: List<Pair<String, TextBox>>,
         strokes: List<SavedStroke>,
         boardCamera: CameraState,
         mapCamera: CameraState,
         appVersion: String,
         uuidByItemId: Map<Int, String>,
-        uuidByTodoId: Map<Int, String>
+        uuidByTodoId: Map<Int, String>,
+        uuidByTextBoxId: Map<Int, String>
     ): JSONObject {
         val manifest = JSONObject()
         manifest.put("formatVersion", FORMAT_VERSION)
@@ -227,16 +256,18 @@ object ProjectSaver {
         val edgesJson = JSONArray()
         for (edge in edges) {
             val edgeJson = JSONObject()
-            // Ujung di-resolve per kind (T6): ITEM → uuid item, TODO → uuid todo.
-            val fromUuid = if (edge.fromKind == EdgeEndpointKind.ITEM) {
-                uuidByItemId.getValue(edge.fromItemId)
-            } else {
-                uuidByTodoId.getValue(edge.fromItemId)
+            // Ujung di-resolve per kind (T6/X6): ITEM → uuid item,
+            // TODO → uuid todo, TEXTBOX → uuid text box. Kind sudah
+            // divalidasi gagal-cepat di save().
+            val fromUuid = when (edge.fromKind) {
+                EdgeEndpointKind.ITEM -> uuidByItemId.getValue(edge.fromItemId)
+                EdgeEndpointKind.TODO -> uuidByTodoId.getValue(edge.fromItemId)
+                else -> uuidByTextBoxId.getValue(edge.fromItemId)
             }
-            val toUuid = if (edge.toKind == EdgeEndpointKind.ITEM) {
-                uuidByItemId.getValue(edge.toItemId)
-            } else {
-                uuidByTodoId.getValue(edge.toItemId)
+            val toUuid = when (edge.toKind) {
+                EdgeEndpointKind.ITEM -> uuidByItemId.getValue(edge.toItemId)
+                EdgeEndpointKind.TODO -> uuidByTodoId.getValue(edge.toItemId)
+                else -> uuidByTextBoxId.getValue(edge.toItemId)
             }
             edgeJson.put("from", fromUuid)
             edgeJson.put("to", toUuid)
@@ -271,6 +302,22 @@ object ProjectSaver {
             todosJson.put(todoJson)
         }
         manifest.put("todos", todosJson)
+
+        // Text box (X6, ADR-028): teks + posisi titik tengah Board/Map;
+        // uuid per text box adalah kunci join edge (tanpa berkas gambar).
+        val textBoxesJson = JSONArray()
+        for ((uuid, textBox) in textBoxEntries) {
+            val textBoxJson = JSONObject()
+            textBoxJson.put("uuid", uuid)
+            textBoxJson.put("text", textBox.text)
+            textBoxJson.put("posX", textBox.posX)
+            textBoxJson.put("posY", textBox.posY)
+            textBoxJson.put("mapX", textBox.mapX)
+            textBoxJson.put("mapY", textBox.mapY)
+            textBoxJson.put("createdAt", textBox.createdAt)
+            textBoxesJson.put(textBoxJson)
+        }
+        manifest.put("textBoxes", textBoxesJson)
 
         val strokesJson = JSONArray()
         for (stroke in strokes) {

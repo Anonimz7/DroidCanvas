@@ -298,7 +298,7 @@ Skema formal + contoh lengkap: [`designs/manifest-schema.md`](manifest-schema.md
 
 **Aturan keras:**
 
-1. **Validasi dulu, sebelum menyalin apa pun** (skema §8): ZIP valid;
+1. **Validasi dulu, sebelum menyalin apa pun** (skema §9): ZIP valid;
    `manifest.json` ada + JSON valid; `formatVersion` == 1 — bila bukan,
    tolak dengan pesan yang menyebut versi yang ditemukan (K6); field wajib
    ada + tipe benar; `uuid` item unik; tiap `fullFile`/`thumbFile` ada di

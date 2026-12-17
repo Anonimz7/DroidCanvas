@@ -788,6 +788,7 @@ class DroidCanvasViewModel(
                     edges = edges.value,
                     todos = todos.value,
                     todoItems = todoItems.value,
+                    textBoxes = textBoxes.value,
                     strokes = strokes,
                     boardCamera = CameraState(canvasScale, canvasTranslateX, canvasTranslateY),
                     mapCamera = CameraState(mapScale, mapTranslateX, mapTranslateY),

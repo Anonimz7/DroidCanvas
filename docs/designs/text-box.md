@@ -1,9 +1,9 @@
 # Text box — label teks di kanvas (langkah 7)
 
 > **Status:** dirancang 2026-12-17 (keputusan K1–K8 disetujui user);
-> X1 (data) + X2 (ViewModel) + X3 (UI tambah) + X4 (Board) + X5 (Map)
-> selesai 2026-12-17 — fase X6–X7 di §5, satu fase per persetujuan user
-> (pola Todo). ADR-028.
+> X1 (data) + X2 (ViewModel) + X3 (UI tambah) + X4 (Board) + X5 (Map) +
+> X6 (Save/Open) selesai 2026-12-17 — X7 uji perangkat oleh user.
+> ADR-028.
 
 ## 1. Konsep dalam satu paragraf
 
@@ -156,7 +156,7 @@ laporan jujur (kompilasi terbukti ≠ perilaku terbukti; uji perangkat di X7).
 | X3 | UI tambah | Seksi TEXT BOX di bawah TODO + demo + Blank + konfirmasi + dialog teks (§4.2) | **Selesai 2026-12-17** (kode; kompilasi via build Actions; kotak di kanvas = X4) |
 | X4 | Board | Kartu container mengikuti teks + geser/ketuk/long-press + dialog ubah + hapus konfirmasi (§4.3) | **Selesai 2026-12-17** (kode; kompilasi via build Actions; perilaku = uji perangkat X7) |
 | X5 | Map | Node + port + lebar per node di geometri + edge ke/dari text box + ketuk ubah teks (§4.3) | **Selesai 2026-12-17** (kode; kompilasi via build Actions; perilaku = uji perangkat X7) |
-| X6 | Save/Open | `textBoxes[]` + kind `TEXTBOX` di Saver/Opener + skema/contoh manifest + unit test round-trip & penolakan (§4.4) | Belum |
+| X6 | Save/Open | `textBoxes[]` + kind `TEXTBOX` di Saver/Opener + skema/contoh manifest + unit test round-trip & penolakan (§4.4) | **Selesai 2026-12-17** (kode + 5 unit test baru, belum dieksekusi — pola test T6; kompilasi via build Actions) |
 | X7 | Uji perangkat | Instal menimpa (migrasi 13→14 di data nyata); tambah/isi/Enter, geser, ketuk ubah, long-press hapus di Board; node + edge gambar↔text box & text box↔todo di Map; Save → Open utuh | Belum |
 
 ## 6. Di luar lingkup (v1)

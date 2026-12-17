@@ -8,6 +8,7 @@ import com.example.data.ProjectSaver
 import com.example.data.SavedStroke
 import com.example.data.Todo
 import com.example.data.TodoItem
+import com.example.data.TextBox
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -477,6 +478,135 @@ class ProjectSaverTest {
                 )
             }
             assertTrue(ex.message!!.contains("BUKAN"))
+            assertFalse("tidak boleh ada arsip setengah jadi", outputFile.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // X6: text box ikut tersimpan
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `round-trip text box - teks, posisi dan garis text box kembali identik`() {
+        val tempDir = Files.createTempDirectory("saver-textbox").toFile()
+        try {
+            val full = writeBytes(tempDir, "ref_full_1.jpg", byteArrayOf(1, 2, 3))
+            val thumb = writeBytes(tempDir, "ref_thumb_1.jpg", byteArrayOf(9, 8, 7))
+            val board = Board(id = 7, name = "Papan Uji", createdAt = 1795054800000L)
+            val item = CanvasItem(
+                id = 11, boardId = 7,
+                fullPath = full.absolutePath, thumbPath = thumb.absolutePath,
+                posX = 120f, posY = 80f, width = 320f, height = 240f,
+                scale = 1f, rotation = 0f, zIndex = 0,
+                isPinned = false, flipHorizontal = false, flipVertical = false,
+                isGrayscale = false, isValuesEnabled = false,
+                simplicity = 0, stopsCount = 3, stopsJson = "",
+                mapX = 40f, mapY = 24f, note = ""
+            )
+            val todo = Todo(
+                id = 1, boardId = 7, title = "Belanja",
+                posX = 120f, posY = 400f, mapX = 40f, mapY = 500f,
+                createdAt = 1795054800000L
+            )
+            val textBox1 = TextBox(
+                id = 1, boardId = 7, text = "Label utama\nbaris kedua",
+                posX = 600f, posY = 200f, mapX = 700f, mapY = 300f,
+                createdAt = 1795054800000L
+            )
+            val textBox2 = TextBox(
+                id = 2, boardId = 7, text = "",
+                posX = 600f, posY = 400f, mapX = 700f, mapY = 500f,
+                createdAt = 1795054801000L
+            )
+            val edgeItemTextBox = Edge(
+                id = 5, boardId = 7, fromItemId = 11, toItemId = 1,
+                type = "REFERENCES", fromKind = "ITEM", toKind = "TEXTBOX"
+            )
+            val edgeTextBoxTodo = Edge(
+                id = 6, boardId = 7, fromItemId = 1, toItemId = 1,
+                type = "RELATED_TO", fromKind = "TEXTBOX", toKind = "TODO"
+            )
+
+            val outputFile = File(tempDir, "papan-textbox.dc")
+            ProjectSaver.save(
+                board = board, items = listOf(item),
+                edges = listOf(edgeItemTextBox, edgeTextBoxTodo),
+                todos = listOf(todo), todoItems = emptyList(),
+                textBoxes = listOf(textBox1, textBox2),
+                strokes = emptyList(), boardCamera = boardCamera, mapCamera = mapCamera,
+                appVersion = "0.2.0", outputFile = outputFile
+            )
+
+            ZipFile(outputFile).use { zip ->
+                val manifest = JSONObject(
+                    zip.getInputStream(zip.getEntry("manifest.json"))
+                        .bufferedReader(Charsets.UTF_8).readText()
+                )
+
+                // --- textBoxes: teks (termasuk Enter) + posisi titik tengah ---
+                val textBoxesJson = manifest.getJSONArray("textBoxes")
+                assertEquals(2, textBoxesJson.length())
+                val b1 = textBoxesJson.getJSONObject(0)
+                val b2 = textBoxesJson.getJSONObject(1)
+                assertEquals("Label utama\nbaris kedua", b1.getString("text"))
+                assertEquals(600f, floatOf(b1, "posX"), 0.001f)
+                assertEquals(200f, floatOf(b1, "posY"), 0.001f)
+                assertEquals(700f, floatOf(b1, "mapX"), 0.001f)
+                assertEquals(300f, floatOf(b1, "mapY"), 0.001f)
+                assertEquals(1795054800000L, b1.getLong("createdAt"))
+                assertEquals("", b2.getString("text"))
+                assertEquals(1795054801000L, b2.getLong("createdAt"))
+
+                // --- uuid text box unik + beda dari uuid item/todo ---
+                val itemUuid = manifest.getJSONArray("items").getJSONObject(0).getString("uuid")
+                val todoUuid = manifest.getJSONArray("todos").getJSONObject(0).getString("uuid")
+                val uuidB1 = b1.getString("uuid")
+                val uuidB2 = b2.getString("uuid")
+                assertTrue(uuidB1.isNotBlank())
+                assertNotEquals("uuid tiap text box harus beda", uuidB1, uuidB2)
+                assertNotEquals("uuid text box harus beda dari uuid item", itemUuid, uuidB1)
+                assertNotEquals("uuid text box harus beda dari uuid todo", todoUuid, uuidB1)
+
+                // --- edges: ujung di-resolve per kind + kind tertulis ---
+                val edgesJson = manifest.getJSONArray("edges")
+                assertEquals(2, edgesJson.length())
+                val e1 = edgesJson.getJSONObject(0)
+                assertEquals(itemUuid, e1.getString("from"))
+                assertEquals(uuidB1, e1.getString("to"))
+                assertEquals("ITEM", e1.getString("fromKind"))
+                assertEquals("TEXTBOX", e1.getString("toKind"))
+                val e2 = edgesJson.getJSONObject(1)
+                assertEquals(uuidB1, e2.getString("from"))
+                assertEquals(todoUuid, e2.getString("to"))
+                assertEquals("TEXTBOX", e2.getString("fromKind"))
+                assertEquals("TODO", e2.getString("toKind"))
+            }
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `edge ke text box yang tidak ada ditolak sebelum menulis`() {
+        val tempDir = Files.createTempDirectory("saver-bad-textbox-edge").toFile()
+        try {
+            val board = Board(id = 9, name = "Papan", createdAt = 0L)
+            val outputFile = File(tempDir, "gagal.dc")
+            val ex = assertThrows(IllegalArgumentException::class.java) {
+                ProjectSaver.save(
+                    board = board, items = emptyList(),
+                    edges = listOf(
+                        Edge(id = 1, boardId = 9, fromItemId = 1, toItemId = 99,
+                            type = "PLAIN", fromKind = "TEXTBOX", toKind = "TEXTBOX")
+                    ),
+                    textBoxes = listOf(TextBox(id = 1, boardId = 9, text = "Satu")),
+                    strokes = emptyList(), boardCamera = boardCamera,
+                    mapCamera = mapCamera, appVersion = "0.2.0", outputFile = outputFile
+                )
+            }
+            assertTrue(ex.message!!.contains("99"))
             assertFalse("tidak boleh ada arsip setengah jadi", outputFile.exists())
         } finally {
             tempDir.deleteRecursively()

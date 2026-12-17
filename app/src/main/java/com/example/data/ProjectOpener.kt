@@ -53,7 +53,7 @@ data class OpenedProject(
  * (sama seperti Saver). Fungsi utama [open] `suspend`; I/O berkas di
  * [Dispatchers.IO].
  *
- * Aturan yang ditegakkan (skema §8 — 9 aturan validasi, K6):
+ * Aturan yang ditegakkan (skema §9 — 10 aturan validasi, K6):
  * 1. ZIP valid + `manifest.json` ada di root arsip.
  * 2. `manifest.json` JSON valid.
  * 3. `formatVersion` == [ProjectSaver.FORMAT_VERSION] (konstanta dipakai
@@ -64,18 +64,22 @@ data class OpenedProject(
  *    (`<uuid>_full.<ekstensi>`, `<uuid>_thumb.<ekstensi>`), path relatif
  *    (nilai yang diawali `/` atau mengandung `..` ditolak).
  * 7. Tiap edge merujuk `uuid` yang ada (per kind: ITEM → `items[]`,
- *    TODO → `todos[]`), `fromKind`/`toKind` salah satu dari `ITEM`/
- *    `TODO`, + `type` salah satu dari 8 [ConnectionType].
+ *    TODO → `todos[]`, TEXTBOX → `textBoxes[]`), `fromKind`/`toKind`
+ *    salah satu dari `ITEM`/`TODO`/`TEXTBOX`, + `type` salah satu dari
+ *    8 [ConnectionType].
  * 8. `points` goresan tidak kosong dan tiap elemen pasangan angka [x, y].
  * 9. Todo (T6): `uuid` unik + tidak kosong; tiap baris `text`/`done`/
  *    `createdAt` bertipe benar.
+ * 10. Text box (X6): `uuid` unik + tidak kosong; `text`/posisi/
+ *    `createdAt` bertipe benar.
  *
- * Kompatibilitas pra-Map (skema §9, aturan keras 4): arsip tanpa
+ * Kompatibilitas pra-Map (skema §10, aturan keras 4): arsip tanpa
  * `edges`/`mapX`/`mapY`/`note`/`mapCamera` terbuka bersih — tanpa edge,
  * `mapX`/`mapY` = 0, `note` = `""`, `mapCamera` default 1/0/0. Field
  * `mapCamera` yang hilang BUKAN galat. Kompatibilitas pra-T6: arsip
  * tanpa `todos[]` terbuka bersih (tanpa todo); edge tanpa
- * `fromKind`/`toKind` dibaca sebagai ITEM–ITEM. Board baru dibuat
+ * `fromKind`/`toKind` dibaca sebagai ITEM–ITEM. Kompatibilitas pra-X6:
+ * arsip tanpa `textBoxes[]` terbuka bersih (tanpa text box). Board baru dibuat
  * dengan `name` + `createdAt` dari manifest; kolom mati `Board`
  * dibiarkan default (K1).
  *
@@ -213,6 +217,17 @@ object ProjectOpener {
             todos.add(readTodo(reqObject(todosJson, i, "todos[$i]"), "todos[$i]", todoUuids))
         }
 
+        // Text box (X6, ADR-028): opsional — arsip tanpa textBoxes[] =
+        // tanpa text box.
+        val textBoxesJson = optArray(manifest, "textBoxes", "textBoxes") ?: JSONArray()
+        val textBoxUuids = HashSet<String>(textBoxesJson.length())
+        val textBoxes = ArrayList<ParsedTextBox>(textBoxesJson.length())
+        for (i in 0 until textBoxesJson.length()) {
+            textBoxes.add(
+                readTextBox(reqObject(textBoxesJson, i, "textBoxes[$i]"), "textBoxes[$i]", textBoxUuids)
+            )
+        }
+
         // Kompatibilitas pra-Map: edges/strokes hilang = kosong.
         val edgesJson = optArray(manifest, "edges", "edges") ?: JSONArray()
         val edges = ArrayList<ParsedEdge>(edgesJson.length())
@@ -222,29 +237,36 @@ object ProjectOpener {
             val from = reqString(edgeJson, "from", "$path.from")
             val to = reqString(edgeJson, "to", "$path.to")
             val type = reqString(edgeJson, "type", "$path.type")
-            // Aturan 7 (T6): kind opsional, default ITEM (arsip lama);
-            // harus ITEM atau TODO.
+            // Aturan 7 (T6/X6): kind opsional, default ITEM (arsip lama);
+            // harus ITEM, TODO, atau TEXTBOX.
             val fromKind = optString(edgeJson, "fromKind", "$path.fromKind", EdgeEndpointKind.ITEM)
             val toKind = optString(edgeJson, "toKind", "$path.toKind", EdgeEndpointKind.ITEM)
-            if (fromKind != EdgeEndpointKind.ITEM && fromKind != EdgeEndpointKind.TODO) {
+            if (fromKind != EdgeEndpointKind.ITEM && fromKind != EdgeEndpointKind.TODO &&
+                fromKind != EdgeEndpointKind.TEXTBOX
+            ) {
                 throw ProjectOpenException(
-                    "Edge $path punya fromKind tak dikenal: '$fromKind' (harus ITEM atau TODO)"
+                    "Edge $path punya fromKind tak dikenal: '$fromKind' (harus ITEM, TODO, atau TEXTBOX)"
                 )
             }
-            if (toKind != EdgeEndpointKind.ITEM && toKind != EdgeEndpointKind.TODO) {
+            if (toKind != EdgeEndpointKind.ITEM && toKind != EdgeEndpointKind.TODO &&
+                toKind != EdgeEndpointKind.TEXTBOX
+            ) {
                 throw ProjectOpenException(
-                    "Edge $path punya toKind tak dikenal: '$toKind' (harus ITEM atau TODO)"
+                    "Edge $path punya toKind tak dikenal: '$toKind' (harus ITEM, TODO, atau TEXTBOX)"
                 )
             }
             // Aturan 7: tiap ujung harus merujuk uuid yang ada — per kind.
-            val fromKnown = if (fromKind == EdgeEndpointKind.ITEM) uuids.contains(from) else todoUuids.contains(from)
-            if (!fromKnown) {
+            fun known(kind: String, uuid: String): Boolean = when (kind) {
+                EdgeEndpointKind.ITEM -> uuids.contains(uuid)
+                EdgeEndpointKind.TODO -> todoUuids.contains(uuid)
+                else -> textBoxUuids.contains(uuid)
+            }
+            if (!known(fromKind, from)) {
                 throw ProjectOpenException(
                     "Edge $path merujuk uuid 'from' ($fromKind) yang tidak ada di manifest: '$from'"
                 )
             }
-            val toKnown = if (toKind == EdgeEndpointKind.ITEM) uuids.contains(to) else todoUuids.contains(to)
-            if (!toKnown) {
+            if (!known(toKind, to)) {
                 throw ProjectOpenException(
                     "Edge $path merujuk uuid 'to' ($toKind) yang tidak ada di manifest: '$to'"
                 )
@@ -294,7 +316,7 @@ object ProjectOpener {
             )
         }
 
-        return ParsedProject(name, createdAt, boardCamera, mapCamera, items, todos, edges, strokes)
+        return ParsedProject(name, createdAt, boardCamera, mapCamera, items, todos, textBoxes, edges, strokes)
     }
 
     private fun readItem(
@@ -389,6 +411,36 @@ object ProjectOpener {
         )
     }
 
+    /**
+     * Text box (X6, ADR-028): `uuid` wajib unik + tidak kosong (aturan
+     * 10); teks/posisi/createdAt opsional dengan default (teks kosong =
+     * "Teks kosong" di UI, posisi 0 = sentinel grid seperti item).
+     * Posisi adalah titik tengah kotak (X1).
+     */
+    private fun readTextBox(
+        textBoxJson: JSONObject,
+        path: String,
+        textBoxUuids: MutableSet<String>
+    ): ParsedTextBox {
+        val uuid = reqString(textBoxJson, "uuid", "$path.uuid")
+        if (uuid.isBlank()) {
+            throw ProjectOpenException("Field '$path.uuid' tidak boleh kosong")
+        }
+        // Aturan 10: uuid unik antar text box.
+        if (!textBoxUuids.add(uuid)) {
+            throw ProjectOpenException("uuid text box duplikat: '$uuid'")
+        }
+        return ParsedTextBox(
+            uuid = uuid,
+            text = optString(textBoxJson, "text", "$path.text", ""),
+            posX = optNumber(textBoxJson, "posX", "$path.posX", 0f),
+            posY = optNumber(textBoxJson, "posY", "$path.posY", 0f),
+            mapX = optNumber(textBoxJson, "mapX", "$path.mapX", 0f),
+            mapY = optNumber(textBoxJson, "mapY", "$path.mapY", 0f),
+            createdAt = optLong(textBoxJson, "createdAt", "$path.createdAt", 0L)
+        )
+    }
+
     private fun readCamera(json: JSONObject, path: String): CameraState = CameraState(
         scale = reqNumber(json, "scale", "$path.scale"),
         translateX = reqNumber(json, "translateX", "$path.translateX"),
@@ -476,6 +528,7 @@ object ProjectOpener {
         val dao = database.droidCanvasDao()
         val edgeDao = database.edgeDao()
         val todoDao = database.todoDao()
+        val textBoxDao = database.textBoxDao()
         val parsed = stagedProject.parsed
 
         // Aturan keras 3/4: id selalu baru dari autoGenerate; nama +
@@ -545,18 +598,37 @@ object ProjectOpener {
             }
         }
 
+        // Text box (X6): peta uuid arsip → id DB baru, dibangun selagi
+        // insert text box — dalam transaksi yang sama.
+        val newTextBoxIdByUuid = HashMap<String, Int>(parsed.textBoxes.size)
+        for (textBox in parsed.textBoxes) {
+            val newTextBoxId = textBoxDao.insertTextBox(
+                TextBox(
+                    boardId = boardId,
+                    text = textBox.text,
+                    posX = textBox.posX,
+                    posY = textBox.posY,
+                    mapX = textBox.mapX,
+                    mapY = textBox.mapY,
+                    createdAt = textBox.createdAt
+                )
+            ).toInt()
+            newTextBoxIdByUuid[textBox.uuid] = newTextBoxId
+        }
+
         // Edge di-insert dengan id HASIL pemetaan, dalam transaksi yang sama.
-        // Ujung di-resolve per kind (T6): ITEM → peta item, TODO → peta todo.
+        // Ujung di-resolve per kind (T6/X6): ITEM → peta item, TODO →
+        // peta todo, TEXTBOX → peta text box.
         for (edge in parsed.edges) {
-            val fromId = if (edge.fromKind == EdgeEndpointKind.ITEM) {
-                newIdByUuid.getValue(edge.from)
-            } else {
-                newTodoIdByUuid.getValue(edge.from)
+            val fromId = when (edge.fromKind) {
+                EdgeEndpointKind.ITEM -> newIdByUuid.getValue(edge.from)
+                EdgeEndpointKind.TODO -> newTodoIdByUuid.getValue(edge.from)
+                else -> newTextBoxIdByUuid.getValue(edge.from)
             }
-            val toId = if (edge.toKind == EdgeEndpointKind.ITEM) {
-                newIdByUuid.getValue(edge.to)
-            } else {
-                newTodoIdByUuid.getValue(edge.to)
+            val toId = when (edge.toKind) {
+                EdgeEndpointKind.ITEM -> newIdByUuid.getValue(edge.to)
+                EdgeEndpointKind.TODO -> newTodoIdByUuid.getValue(edge.to)
+                else -> newTextBoxIdByUuid.getValue(edge.to)
             }
             edgeDao.insertEdge(
                 Edge(
@@ -615,6 +687,7 @@ object ProjectOpener {
         val mapCamera: CameraState,
         val items: List<ParsedItem>,
         val todos: List<ParsedTodo>,
+        val textBoxes: List<ParsedTextBox>,
         val edges: List<ParsedEdge>,
         val strokes: List<ParsedStroke>
     )
@@ -665,6 +738,16 @@ object ProjectOpener {
     private data class ParsedTodoItem(
         val text: String,
         val done: Boolean,
+        val createdAt: Long
+    )
+
+    private data class ParsedTextBox(
+        val uuid: String,
+        val text: String,
+        val posX: Float,
+        val posY: Float,
+        val mapX: Float,
+        val mapY: Float,
         val createdAt: Long
     )
 

@@ -44,10 +44,11 @@ nama-papan.dc
 | `items` | array | Ya | §4. Boleh kosong (papan tanpa gambar). |
 | `edges` | array | Tidak (default `[]`) | §5. Tidak ada = tanpa edge (arsip pra-Map). |
 | `todos` | array | Tidak (default `[]`) | §6. Tidak ada = tanpa todo (arsip pra-T6). |
-| `strokes` | array | Tidak (default `[]`) | §7. Tidak ada = tanpa goresan. |
+| `textBoxes` | array | Tidak (default `[]`) | §7. Tidak ada = tanpa text box (arsip pra-X6). |
+| `strokes` | array | Tidak (default `[]`) | §8. Tidak ada = tanpa goresan. |
 
-Penulis (Save) selalu menulis ketujuh kunci; pembaca (Open) mentolerir
-ketiadaan `edges`/`todos`/`strokes`.
+Penulis (Save) selalu menulis kedelapan kunci; pembaca (Open) mentolerir
+ketiadaan `edges`/`todos`/`textBoxes`/`strokes`.
 
 ## 3. `board`
 
@@ -84,9 +85,9 @@ ketiadaan `edges`/`todos`/`strokes`.
 
 | Field | Tipe | Wajib | Keterangan |
 |---|---|---|---|
-| `from`, `to` | string | Ya | `uuid` ujung garis — item atau todo, sesuai `fromKind`/`toKind`. Keduanya harus merujuk ke entri yang ada di manifest. |
+| `from`, `to` | string | Ya | `uuid` ujung garis — item, todo, atau text box, sesuai `fromKind`/`toKind`. Keduanya harus merujuk ke entri yang ada di manifest. |
 | `type` | string | Ya | Nama `ConnectionType`, tepat satu dari 8: `RELATED_TO`, `INSPIRED_BY`, `DERIVED_FROM`, `ALTERNATIVE_TO`, `SUPPORTS`, `USED_IN`, `REFERENCES`, `PLAIN`. |
-| `fromKind`, `toKind` | string | Tidak (default `ITEM`) | Jenis ujung: `ITEM` (merujuk `items[]`) atau `TODO` (merujuk `todos[]`). Arsip lama tanpa kind dibaca sebagai ITEM–ITEM. |
+| `fromKind`, `toKind` | string | Tidak (default `ITEM`) | Jenis ujung: `ITEM` (merujuk `items[]`), `TODO` (merujuk `todos[]`), atau `TEXTBOX` (merujuk `textBoxes[]`). Arsip lama tanpa kind dibaca sebagai ITEM–ITEM. |
 
 Garis tidak berarah (tanpa panah, K4 Map); `from`/`to` hanya menamai
 kedua ujungnya. Duplikasi edge (pasangan + type sama) tidak ditolak
@@ -106,7 +107,21 @@ skema ini — penolakan duplikat adalah aturan UI saat membuat garis.
 `todos[]` sendiri opsional di tingkat atas (absen = tanpa todo).
 Posisi todo mengikuti pola item: posisi Board + posisi Map dipisah.
 
-## 7. `strokes[]` — goresan
+## 7. `textBoxes[]` — label teks di kanvas (X6, ADR-028)
+
+| Field | Tipe | Wajib | Keterangan |
+|---|---|---|---|
+| `uuid` | string | Ya | Kunci stabil di dalam arsip; kunci join edge. Harus unik antar text box. Text box tidak punya berkas gambar. |
+| `text` | string | Tidak (default `""`) | Isi label; `\n` = baris baru (Enter). Kosong = "Teks kosong" di UI. |
+| `posX`, `posY` | number | Tidak (default `0`) | Titik tengah kotak di kanvas Board. |
+| `mapX`, `mapY` | number | Tidak (default `0`) | Titik tengah node di Map. `0, 0` = belum diposisikan (sentinel grid Map). |
+| `createdAt` | integer | Tidak (default `0`) | Epoch ms; menentukan urutan tampil text box. |
+
+`textBoxes[]` sendiri opsional di tingkat atas (absen = tanpa text box).
+Beda dengan item/todo, posisi text box adalah **titik tengah** kotak
+(kotak tumbuh simetris saat teks berubah), di Board maupun Map.
+
+## 8. `strokes[]` — goresan
 
 | Field | Tipe | Wajib | Keterangan |
 |---|---|---|---|
@@ -119,7 +134,7 @@ Goresan ditulis sebagai JSON di manifest — format teks
 `drawing_strokes_<id>.txt` tetap dipakai internal, format arsip tidak
 mewarisi utangnya (G6).
 
-## 8. Aturan validasi saat Open (K6)
+## 9. Aturan validasi saat Open (K6)
 
 `ProjectOpener` menolak arsip (tanpa papan setengah jadi) bila:
 
@@ -131,15 +146,18 @@ mewarisi utangnya (G6).
 6. `fullFile`/`thumbFile` tidak ada di dalam arsip, stem-nya bukan
    `uuid` item, atau path-nya absolut / mengandung `..`.
 7. Ujung `edges` merujuk ke `uuid` yang tidak ada di manifest (per
-   kind: ITEM → `items[]`, TODO → `todos[]`), `fromKind`/`toKind`
-   bukan `ITEM`/`TODO`, atau `type` bukan salah satu dari 8 nama di §5.
+   kind: ITEM → `items[]`, TODO → `todos[]`, TEXTBOX → `textBoxes[]`),
+   `fromKind`/`toKind` bukan `ITEM`/`TODO`/`TEXTBOX`, atau `type`
+   bukan salah satu dari 8 nama di §5.
 8. `points` goresan kosong atau berisi bukan pasangan angka.
 9. `uuid` todo duplikat, atau baris todo (`text`/`done`/`createdAt`)
    tipenya salah.
+10. `uuid` text box duplikat, atau field text box
+    (`text`/posisi/`createdAt`) tipenya salah.
 
 Pesan gagal harus menyebut sebabnya, bukan "terjadi kesalahan".
 
-## 9. Kompatibilitas
+## 10. Kompatibilitas
 
 - **Arsip lama (pra-Map)** — tanpa `edges`/`mapX`/`mapY`/`note`/
   `mapCamera` — terbuka bersih: tanpa edge, `mapX`/`mapY` = 0,
@@ -148,8 +166,13 @@ Pesan gagal harus menyebut sebabnya, bukan "terjadi kesalahan".
   format baru; K6 hanya menolak `formatVersion` yang tak dikenal).
 - **Arsip pra-T6** — tanpa `todos[]` — terbuka bersih (tanpa todo);
   edge tanpa `fromKind`/`toKind` dibaca sebagai ITEM–ITEM.
+- **Arsip pra-X6** — tanpa `textBoxes[]` — terbuka bersih (tanpa text
+  box).
 - **Arsip baru dibuka aplikasi lama (pra-Map)** — kunci JSON yang tak
   dikenal diabaikan parser; papan terbuka tanpa data Map.
+- **Arsip baru dibuka aplikasi pra-X6** — `textBoxes[]` diabaikan,
+  tetapi arsip yang memuat edge kind `TEXTBOX` **ditolak** (kind tak
+  dikenal, aturan 7) — sama seperti edge `TODO` di aplikasi pra-T6.
 - Perubahan yang **menaikkan** `formatVersion` (bukan 1) hanya bila ada
   field wajib baru atau perubahan makna field lama — bukan untuk
   penambahan field opsional.

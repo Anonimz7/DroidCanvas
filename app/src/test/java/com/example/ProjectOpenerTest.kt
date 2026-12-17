@@ -14,6 +14,7 @@ import com.example.data.ProjectSaver
 import com.example.data.SavedStroke
 import com.example.data.Todo
 import com.example.data.TodoItem
+import com.example.data.TextBox
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -616,6 +617,128 @@ class ProjectOpenerTest {
     }
 
     // ------------------------------------------------------------------
+    // X6: text box ikut terbuka
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `round-trip text box - teks dan garis text box kembali identik dengan id baru`() {
+        val srcDir = File(workDir, "src").apply { mkdirs() }
+        val full = writeBytes(srcDir, "ref_full_1.jpg", byteArrayOf(1, 2, 3))
+        val thumb = writeBytes(srcDir, "ref_thumb_1.jpg", byteArrayOf(9, 8, 7))
+        val board = Board(id = 7, name = "Papan Uji", createdAt = 1795054800000L)
+        val item = CanvasItem(
+            id = 11, boardId = 7,
+            fullPath = full.absolutePath, thumbPath = thumb.absolutePath,
+            posX = 120f, posY = 80f, width = 320f, height = 240f,
+            scale = 1f, rotation = 0f, zIndex = 0,
+            isPinned = false, flipHorizontal = false, flipVertical = false,
+            isGrayscale = false, isValuesEnabled = false,
+            simplicity = 0, stopsCount = 3, stopsJson = "",
+            mapX = 40f, mapY = 24f, note = ""
+        )
+        val todo = Todo(
+            id = 1, boardId = 7, title = "Belanja",
+            posX = 120f, posY = 400f, mapX = 40f, mapY = 500f,
+            createdAt = 1795054800000L
+        )
+        val textBox1 = TextBox(
+            id = 1, boardId = 7, text = "Label utama\nbaris kedua",
+            posX = 600f, posY = 200f, mapX = 700f, mapY = 300f,
+            createdAt = 1795054800000L
+        )
+        val textBox2 = TextBox(
+            id = 2, boardId = 7, text = "",
+            posX = 600f, posY = 400f, mapX = 700f, mapY = 500f,
+            createdAt = 1795054801000L
+        )
+        val edgeItemTextBox = Edge(
+            id = 5, boardId = 7, fromItemId = 11, toItemId = 1,
+            type = "REFERENCES", fromKind = "ITEM", toKind = "TEXTBOX"
+        )
+        val edgeTextBoxTodo = Edge(
+            id = 6, boardId = 7, fromItemId = 1, toItemId = 1,
+            type = "RELATED_TO", fromKind = "TEXTBOX", toKind = "TODO"
+        )
+        val archive = File(workDir, "papan-textbox.dc")
+        ProjectSaver.save(
+            board = board, items = listOf(item),
+            edges = listOf(edgeItemTextBox, edgeTextBoxTodo),
+            todos = listOf(todo), todoItems = emptyList(),
+            textBoxes = listOf(textBox1, textBox2),
+            strokes = emptyList(),
+            boardCamera = CameraState(scale = 1f, translateX = 0f, translateY = 0f),
+            mapCamera = CameraState(scale = 1f, translateX = 0f, translateY = 0f),
+            appVersion = "0.2.0", outputFile = archive
+        )
+
+        val result = runBlocking { ProjectOpener.open(archive, filesDir, database) }
+
+        // --- text box: teks + posisi + createdAt identik, id baru ---
+        val textBoxes = runBlocking { database.textBoxDao().getTextBoxesForBoard(result.boardId).first() }
+        assertEquals(2, textBoxes.size)
+        val openedBox1 = textBoxes[0]
+        val openedBox2 = textBoxes[1]
+        assertEquals(result.boardId, openedBox1.boardId)
+        assertEquals(result.boardId, openedBox2.boardId)
+        assertNotEquals("id text box harus baru", textBox1.id, openedBox1.id)
+        assertNotEquals("id text box harus baru", textBox2.id, openedBox2.id)
+        assertEquals("Label utama\nbaris kedua", openedBox1.text)
+        assertEquals(600.0, openedBox1.posX.toDouble(), 0.001)
+        assertEquals(200.0, openedBox1.posY.toDouble(), 0.001)
+        assertEquals(700.0, openedBox1.mapX.toDouble(), 0.001)
+        assertEquals(300.0, openedBox1.mapY.toDouble(), 0.001)
+        assertEquals(1795054800000L, openedBox1.createdAt)
+        assertEquals("", openedBox2.text)
+        assertEquals(1795054801000L, openedBox2.createdAt)
+
+        // --- garis: ujung ter-resolve ke id BARU + kind ikut ---
+        val items = runBlocking { database.droidCanvasDao().getItemsForBoard(result.boardId).first() }
+        val todos = runBlocking { database.todoDao().getTodosForBoard(result.boardId).first() }
+        val edges = runBlocking { database.edgeDao().getEdgesForBoard(result.boardId).first() }
+        assertEquals(2, edges.size)
+        val openedEdge1 = edges.single { it.type == "REFERENCES" }
+        assertEquals(items.single().id, openedEdge1.fromItemId)
+        assertEquals(openedBox1.id, openedEdge1.toItemId)
+        assertEquals("ITEM", openedEdge1.fromKind)
+        assertEquals("TEXTBOX", openedEdge1.toKind)
+        val openedEdge2 = edges.single { it.type == "RELATED_TO" }
+        assertEquals(openedBox1.id, openedEdge2.fromItemId)
+        assertEquals(todos.single().id, openedEdge2.toItemId)
+        assertEquals("TEXTBOX", openedEdge2.fromKind)
+        assertEquals("TODO", openedEdge2.toKind)
+    }
+
+    @Test
+    fun `edge ke text box yang tidak ada ditolak`() {
+        val archive = File(workDir, "edge-textbox-hilang.dc")
+        val textBoxes = JSONArray().put(textBoxJson("b1"))
+        val edges = JSONArray().put(
+            JSONObject().apply {
+                put("from", "u1"); put("to", "ghost"); put("type", "PLAIN")
+                put("fromKind", "ITEM"); put("toKind", "TEXTBOX")
+            }
+        )
+        writeArchive(
+            archive,
+            manifestWithItem(edges = edges, textBoxes = textBoxes),
+            mapOf("images/u1_full.jpg" to byteArrayOf(1), "images/u1_thumb.jpg" to byteArrayOf(2))
+        )
+        assertOpenFails(archive, "ghost")
+    }
+
+    @Test
+    fun `uuid text box duplikat ditolak`() {
+        val archive = File(workDir, "textbox-uuid-duplikat.dc")
+        val textBoxes = JSONArray().put(textBoxJson("b1")).put(textBoxJson("b1"))
+        writeArchive(
+            archive,
+            manifestWithItem(textBoxes = textBoxes),
+            mapOf("images/u1_full.jpg" to byteArrayOf(1), "images/u1_thumb.jpg" to byteArrayOf(2))
+        )
+        assertOpenFails(archive, "duplikat")
+    }
+
+    // ------------------------------------------------------------------
     // Pembantu
     // ------------------------------------------------------------------
 
@@ -728,11 +851,19 @@ class ProjectOpenerTest {
         put("items", JSONArray())
     }
 
-    /** Manifest minimal valid berisi 1 item (`u1`); `edges`/`todos`/`strokes`/`mapCamera` opsional. */
+    private fun textBoxJson(uuid: String): JSONObject = JSONObject().apply {
+        put("uuid", uuid)
+        put("text", "Label")
+        put("posX", 600); put("posY", 200); put("mapX", 700); put("mapY", 300)
+        put("createdAt", 1795054800000L)
+    }
+
+    /** Manifest minimal valid berisi 1 item (`u1`); `edges`/`todos`/`textBoxes`/`strokes`/`mapCamera` opsional. */
     private fun manifestWithItem(
         formatVersion: Any = 1,
         edges: JSONArray? = null,
-        todos: JSONArray? = null
+        todos: JSONArray? = null,
+        textBoxes: JSONArray? = null
     ): JSONObject =
         JSONObject().apply {
             put("formatVersion", formatVersion)
@@ -745,5 +876,6 @@ class ProjectOpenerTest {
             put("items", JSONArray().put(itemJson("u1")))
             if (edges != null) put("edges", edges)
             if (todos != null) put("todos", todos)
+            if (textBoxes != null) put("textBoxes", textBoxes)
         }
 }
