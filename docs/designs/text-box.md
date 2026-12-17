@@ -1,8 +1,9 @@
 # Text box — label teks di kanvas (langkah 7)
 
 > **Status:** dirancang 2026-12-17 (keputusan K1–K8 disetujui user);
-> X1 (data) + X2 (ViewModel) + X3 (UI tambah) selesai 2026-12-17 — fase
-> X4–X7 di §5, satu fase per persetujuan user (pola Todo). ADR-028.
+> X1 (data) + X2 (ViewModel) + X3 (UI tambah) + X4 (Board) selesai
+> 2026-12-17 — fase X5–X7 di §5, satu fase per persetujuan user (pola
+> Todo). ADR-028.
 
 ## 1. Konsep dalam satu paragraf
 

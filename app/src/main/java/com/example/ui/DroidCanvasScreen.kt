@@ -214,6 +214,7 @@ import com.example.data.Board
 import com.example.data.CanvasItem
 import com.example.data.Todo
 import com.example.data.TodoItem
+import com.example.data.TextBox
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -253,6 +254,7 @@ fun DroidCanvasScreen(
     val drawingStrokes by viewModel.drawingStrokes.collectAsState()
     val todos by viewModel.todos.collectAsState()
     val todoItems by viewModel.todoItems.collectAsState()
+    val textBoxes by viewModel.textBoxes.collectAsState()
     val selectedItemId by viewModel.selectedItemId.collectAsState()
     val isMultiSelectMode by viewModel.isMultiSelectMode.collectAsState()
     val selectedItemIds by viewModel.selectedItemIds.collectAsState()
@@ -750,6 +752,16 @@ fun DroidCanvasScreen(
                                     todoItemDialog = TodoItemDialogState(clicked.id, null)
                                     todoItemDraft = ""
                                 }
+                            )
+                        }
+
+                        // Render text box di Board (langkah 7, X4) — label
+                        // teks di ruang kanvas yang sama dengan gambar
+                        // dan todo.
+                        textBoxes.forEach { textBox ->
+                            TextBoxCardView(
+                                textBox = textBox,
+                                viewModel = viewModel
                             )
                         }
 
@@ -4430,6 +4442,267 @@ fun TodoCardView(
                     Button(
                         onClick = {
                             viewModel.deleteTodo(todo)
+                            deleteConfirm = false
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Hapus", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleteConfirm = false }) {
+                        Text("Batal")
+                    }
+                }
+            )
+        }
+    }
+}
+
+// Text box di Board (langkah 7, X4): label teks saja — container membulat
+// berlatar primaryContainer yang ukurannya mengikuti teks (K3), lebar
+// maksimum 280dp lalu wrap otomatis, Enter = baris baru. Posisi yang
+// disimpan adalah TITIK TENGAH kotak (X1), jadi kotak digeser setengah
+// ukurannya ke kiri/atas lewat graphicsLayer setelah offset — tumbuh
+// simetris saat teks berubah. Gesture meniru TodoCardView: loop
+// awaitEachGesture, geser dari mana saja di kotak, long-press 500 ms →
+// menu (Ubah teks / Hapus), ketuk → dialog ubah teks, satu tulis DB saat
+// drag dilepas (updateTextBoxPosition). Tidak ada anak yang mengonsumsi
+// sentuhan (teks bukan tombol), jadi semua ketuk milik kotak.
+@Composable
+fun TextBoxCardView(
+    textBox: TextBox,
+    viewModel: DroidCanvasViewModel,
+    modifier: Modifier = Modifier
+) {
+    val latestTextBox by rememberUpdatedState(textBox)
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var deleteConfirm by remember { mutableStateOf(false) }
+    var editOpen by remember { mutableStateOf(false) }
+    var editDraft by remember { mutableStateOf("") }
+    val coroutineScope = rememberCoroutineScope()
+
+    Box(
+        modifier = modifier
+            .offset { IntOffset((textBox.posX + dragOffset.x).roundToInt(), (textBox.posY + dragOffset.y).roundToInt()) }
+            .graphicsLayer {
+                translationX = -size.width / 2f
+                translationY = -size.height / 2f
+            }
+            .pointerInput(textBox.id) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var dragActive = false
+                    var longPressTriggered = false
+                    var accumulatedDrag = Offset.Zero
+                    val longPressJob = coroutineScope.launch {
+                        try {
+                            delay(500)
+                            if (accumulatedDrag.getDistance() < 10f && !dragActive) {
+                                longPressTriggered = true
+                                menuExpanded = true
+                            }
+                        } catch (e: Exception) {
+                            // Cancelled
+                        }
+                    }
+                    try {
+                        do {
+                            val event = awaitPointerEvent()
+                            val dragChange = event.changes.firstOrNull { it.id == down.id }
+                            if (dragChange != null) {
+                                if (dragChange.pressed) {
+                                    val dragAmount = dragChange.position - dragChange.previousPosition
+                                    if (dragAmount != Offset.Zero) {
+                                        accumulatedDrag += dragAmount
+                                        if (accumulatedDrag.getDistance() > 10f) {
+                                            longPressJob.cancel()
+                                        }
+                                        if (!dragActive && accumulatedDrag.getDistance() > 8f && !longPressTriggered) {
+                                            dragActive = true
+                                        }
+                                        if (dragActive || longPressTriggered) {
+                                            // Geser (atau menu sudah terbuka):
+                                            // konsumsi supaya loop pan Board
+                                            // ikut batal (ia menyerah bila ada
+                                            // change yang dikonsumsi).
+                                            dragChange.consume()
+                                        }
+                                        if (dragActive) {
+                                            dragOffset += dragAmount
+                                        }
+                                    } else if (longPressTriggered) {
+                                        // Jari diam tapi menu sudah terbuka:
+                                        // konsumsi supaya lepasnya tidak
+                                        // dianggap ketuk.
+                                        dragChange.consume()
+                                    }
+                                } else {
+                                    // Jari diangkat: konsumsi — kotak yang
+                                    // punya gesture ini, dan Board tidak
+                                    // membatalkan seleksi gambar aktif.
+                                    dragChange.consume()
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        longPressJob.cancel()
+                        if (dragActive) {
+                            viewModel.updateTextBoxPosition(
+                                latestTextBox,
+                                latestTextBox.posX + dragOffset.x,
+                                latestTextBox.posY + dragOffset.y
+                            )
+                            dragOffset = Offset.Zero
+                        }
+                    }
+                    // Ketuk biasa → dialog ubah teks.
+                    if (!dragActive && !longPressTriggered && accumulatedDrag.getDistance() < 15f) {
+                        editDraft = latestTextBox.text
+                        editOpen = true
+                    }
+                }
+            }
+            .testTag("text_box_${textBox.id}")
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 280.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            if (textBox.text.isEmpty()) {
+                Text(
+                    text = "Teks kosong",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            } else {
+                Text(
+                    text = textBox.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        }
+
+        // Menu long-press (pola menu long-press todo): Ubah teks / Hapus.
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+                .width(240.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)), shape = RoundedCornerShape(20.dp))
+        ) {
+            DropdownMenuItem(
+                text = { Text("Ubah teks", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Ubah teks text box",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    editDraft = latestTextBox.text
+                    editOpen = true
+                }
+            )
+            DropdownMenuItem(
+                text = { Text("Hapus", fontWeight = FontWeight.Medium, fontSize = 14.sp, color = MaterialTheme.colorScheme.error) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Hapus text box",
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    deleteConfirm = true
+                }
+            )
+        }
+
+        // Dialog ubah teks (pola dialog isi teks X3): Enter = baris baru
+        // (K2); simpan kosong dibolehkan.
+        if (editOpen) {
+            AlertDialog(
+                onDismissRequest = { editOpen = false },
+                title = {
+                    Text(
+                        text = "Ubah teks",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                text = {
+                    Column(modifier = Modifier.padding(top = 8.dp)) {
+                        OutlinedTextField(
+                            value = editDraft,
+                            onValueChange = { editDraft = it },
+                            label = { Text("Teks") },
+                            placeholder = { Text("Tulis teks...") },
+                            minLines = 3,
+                            maxLines = 8,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("text_box_edit_input")
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.updateTextBox(latestTextBox, editDraft)
+                            editOpen = false
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Save", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editOpen = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
+        // Konfirmasi hapus: text box belum ikut undo (T7), jadi hapus
+        // harus dikonfirmasi — sama seperti todo.
+        if (deleteConfirm) {
+            AlertDialog(
+                onDismissRequest = { deleteConfirm = false },
+                title = {
+                    Text(
+                        text = "Hapus text box?",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                text = {
+                    Text("Text box ini akan dihapus permanen.")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.deleteTextBox(latestTextBox)
                             deleteConfirm = false
                         },
                         shape = RoundedCornerShape(10.dp)
