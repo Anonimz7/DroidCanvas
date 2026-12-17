@@ -1,10 +1,10 @@
 # Model Data
 
-> **Terakhir ditinjau:** 2026-11-19 · **HEAD:** `c37d79d`
+> **Terakhir ditinjau:** 2026-12-17 · **HEAD:** `cbb760c`
 > Sumber: `app/src/main/java/com/example/data/DroidCanvasDatabase.kt` (424 baris),
 > `ImageStorageHelper.kt` (189 baris), `DroidCanvasViewModel.kt` (strokes & prefs).
 
-## Room — `droid_canvas_database`, versi 11
+## Room — `droid_canvas_database`, versi 14
 
 `exportSchema = false` (tidak ada histori skema JSON) dan
 `fallbackToDestructiveMigration()` aktif — migrasi yang tidak dikenal akan
@@ -61,9 +61,9 @@ kolom FK.
 |---|---|---|
 | `id` | INTEGER PK autoincrement | |
 | `boardId` | INTEGER | Papan pemilik |
-| `fromItemId`, `toItemId` | INTEGER | Dua ujung yang dihubungkan (tanpa arah) — id gambar ATAU id todo, tergantung kind |
+| `fromItemId`, `toItemId` | INTEGER | Dua ujung yang dihubungkan (tanpa arah) — id gambar, todo, atau text box, tergantung kind |
 | `type` | TEXT | `ConnectionType.name` — 8 jenis (lihat `designs/map.md` K3) |
-| `fromKind`, `toKind` | TEXT, default `'ITEM'` | `ITEM`/`TODO` (migrasi 11–12, Todo T5) — FK ke `canvas_items` dibuang karena FK SQLite tidak bisa bersyarat; hapus berantai di repository (transaksi, dibatasi kind) |
+| `fromKind`, `toKind` | TEXT, default `'ITEM'` | `ITEM`/`TODO` (migrasi 11–12, Todo T5) / `TEXTBOX` (langkah 7, X1) — FK ke `canvas_items` dibuang karena FK SQLite tidak bisa bersyarat; hapus berantai di repository (transaksi, dibatasi kind) |
 
 Hanya dari/ke/jenis yang disimpan; geometri kurva diturunkan saat render dari
 posisi node (K5).
@@ -98,6 +98,22 @@ baris dalam daftar todo (lihat `designs/todo.md` K11).
 | `done` | INTEGER, default 0 | Selesai/belum; selesai = coret + pudar (P2, per baris) |
 | `createdAt` | INTEGER | `System.currentTimeMillis()`; urutan baris `ORDER BY createdAt ASC` |
 
+### Tabel `text_boxes` (migrasi 13–14, Text box langkah 7)
+
+FK `boardId → boards.id` `ON DELETE CASCADE`; indeks di `boardId`.
+Label teks di kanvas (lihat `designs/text-box.md`): satu blok teks saja,
+container membulat berlatar yang ukurannya menyesuaikan teks, Enter =
+baris baru. Di Map jadi node ujung edge kind `TEXTBOX`.
+
+| Kolom | Tipe | Keterangan |
+|---|---|---|
+| `id` | INTEGER PK autoincrement | |
+| `boardId` | INTEGER | Papan pemilik |
+| `text` | TEXT, default `''` | Isi teks (multi-baris, Enter tersimpan apa adanya) |
+| `posX`, `posY` | REAL, default 0 | Posisi di Board (ruang kanvas) — titik tengah kotak |
+| `mapX`, `mapY` | REAL, default 0 | Posisi node di Map — titik tengah node |
+| `createdAt` | INTEGER | `System.currentTimeMillis()`; urutan load `ORDER BY createdAt ASC` |
+
 ### DAO — `DroidCanvasDao`
 
 - Boards: `getAllBoards()` (Flow, `ORDER BY createdAt ASC`), `getBoardById`,
@@ -105,22 +121,28 @@ baris dalam daftar todo (lihat `designs/todo.md` K11).
 - Items: `getItemsForBoard(boardId)` (Flow, `ORDER BY zIndex ASC`), insert
   (`REPLACE`), update, delete, `getMaxZIndex(boardId)`.
 - Edges (`EdgeDao`): `getEdgesForBoard(boardId)` (Flow), insert (`REPLACE`),
-  delete, `deleteEdgesForItem`, `deleteEdgesForBoard` (dua terakhir cadangan —
-  penghapusan jalan lewat FK CASCADE, lihat `designs/map.md` fase 5).
+  delete, `deleteEdgesForItem`/`deleteEdgesForTodo`/`deleteEdgesForTextBox`
+  (dibatasi kind; dipanggil repository dalam transaksi hapus — FK ke
+  `canvas_items` sudah dibuang di migrasi 11–12, lihat ADR-020),
+  `deleteEdgesForBoard`.
 - Todos (`TodoDao`, migrasi 10–11; bentuk K11 di migrasi 12–13):
   `getTodosForBoard(boardId)` (Flow, `ORDER BY createdAt ASC`), insert
   (`REPLACE`), update, delete, `deleteTodosForBoard` (cadangan —
   penghapusan jalan lewat FK CASCADE); baris: `getTodoItemsForBoard(boardId)`
   (Flow, subquery todo per papan, `ORDER BY createdAt ASC`), insert/update/
   delete per `TodoItem`.
+- Text boxes (`TextBoxDao`, migrasi 13–14): `getTextBoxesForBoard(boardId)`
+  (Flow, `ORDER BY createdAt ASC`), insert (`REPLACE`), update, delete,
+  `deleteTextBoxesForBoard` (cadangan — penghapusan jalan lewat FK CASCADE).
 - Tidak ada query pencarian, tidak ada transaksi multi-operasi — `restoreSnapshot`
   (undo) melakukan delete/insert satu per satu.
 
 ### Repository — `DroidCanvasRepository`
 
 Pembungkus tipis satu-lapis di atas DAO, tanpa logika tambahan (juga membungkus
-`EdgeDao` + `TodoDao`, konstruktor kedua, ketiga, dan keempat — `database`,
-untuk transaksi hapus berantai edge di `deleteCanvasItem`/`deleteTodo`).
+`EdgeDao`, `TodoDao`, dan `TextBoxDao` — konstruktor kedua, ketiga, dan
+kelima; keempat `database`, untuk transaksi hapus berantai edge di
+`deleteCanvasItem`/`deleteTodo`/`deleteTextBox`).
 Semua akses Room dari ViewModel berjalan di `Dispatchers.IO`.
 
 ### Riwayat migrasi
@@ -139,6 +161,7 @@ Semua akses Room dari ViewModel berjalan di `Dispatchers.IO`.
 | 10 → 11 | Tabel `todos` (Todo berbasis kanvas, 2026-11-19) |
 | 11 → 12 | Tabel `edges` dibuat ulang: `fromKind`/`toKind`, FK ke `canvas_items` dibuang (Todo T5, 2026-11-19) |
 | 12 → 13 | Tabel `todos` dibuat ulang (tanpa `text`/`done`, `title` saja — todo lama direset) + tabel `todo_items` (K11, 2026-11-19) |
+| 13 → 14 | Tabel `text_boxes` (Text box langkah 7, X1, 2026-12-17) |
 
 ## Berkas gambar — `filesDir`
 

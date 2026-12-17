@@ -44,7 +44,8 @@ class EdgeTodoCascadeTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         database = Room.inMemoryDatabaseBuilder(context, DroidCanvasDatabase::class.java).build()
         repository = DroidCanvasRepository(
-            database.droidCanvasDao(), database.edgeDao(), database.todoDao(), database
+            database.droidCanvasDao(), database.edgeDao(), database.todoDao(), database,
+            database.textBoxDao()
         )
         boardId = repository.insertBoard(Board(name = "Test")).toInt()
     }

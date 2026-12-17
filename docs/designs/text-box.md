@@ -1,8 +1,8 @@
 # Text box — label teks di kanvas (langkah 7)
 
 > **Status:** dirancang 2026-12-17 (keputusan K1–K8 disetujui user);
-> belum dibangun — fase X1–X7 di §5, satu fase per persetujuan user
-> (pola Todo). ADR-028.
+> X1 (data) selesai 2026-12-17 — fase X2–X7 di §5, satu fase per
+> persetujuan user (pola Todo). ADR-028.
 
 ## 1. Konsep dalam satu paragraf
 
@@ -149,7 +149,7 @@ laporan jujur (kompilasi terbukti ≠ perilaku terbukti; uji perangkat di X7).
 
 | # | Fase | Isi | Status |
 |---|---|---|---|
-| X1 | Data | Entitas `TextBox` + `TextBoxDao` + migrasi 13→14 + kind `TEXTBOX` + cascade repository + wiring `MainActivity` (§4.1) | Belum |
+| X1 | Data | Entitas `TextBox` + `TextBoxDao` + migrasi 13→14 + kind `TEXTBOX` + cascade repository + wiring `MainActivity` (§4.1) | **Selesai 2026-12-17** (kode; kompilasi via build Actions, migrasi di data nyata = X7) |
 | X2 | ViewModel | Aliran `textBoxes` (db + override posisi Map, pola todo) + CRUD + `addTextBoxAtCenter` + posisi Board/Map; tanpa snapshot undo (§6) | Belum |
 | X3 | UI tambah | Seksi TEXT BOX di bawah TODO + demo + Blank + konfirmasi + dialog teks (§4.2) | Belum |
 | X4 | Board | Kartu container mengikuti teks + geser/ketuk/long-press + dialog ubah + hapus konfirmasi (§4.3) | Belum |

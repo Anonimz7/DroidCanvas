@@ -68,15 +68,17 @@ data class CanvasItem(
 )
 
 // Map view: a typed connection between two items of the same board.
-// Jenis ujung edge (T5, P5 opsi (a)): satu tabel `edges` untuk gambar dan
-// todo; kolom ini yang membedakan ujung ITEM (id → canvas_items) dari ujung
-// TODO (id → todos). FK ke canvas_items DIBUANG di migrasi 11→12 — FK
-// SQLite tidak bisa bersyarat, jadi id todo di kolom ber-FK akan ditolak
-// database; hapus berantai pindah ke repository (transaksi, lihat
-// DroidCanvasRepository.deleteCanvasItem/deleteTodo).
+// Jenis ujung edge (T5, P5 opsi (a)): satu tabel `edges` untuk gambar,
+// todo, dan text box; kolom ini yang membedakan ujung ITEM (id →
+// canvas_items) dari ujung TODO (id → todos) dan TEXTBOX (id →
+// text_boxes, X1). FK ke canvas_items DIBUANG di migrasi 11→12 — FK
+// SQLite tidak bisa bersyarat, jadi id todo/text box di kolom ber-FK akan
+// ditolak database; hapus berantai pindah ke repository (transaksi, lihat
+// DroidCanvasRepository.deleteCanvasItem/deleteTodo/deleteTextBox).
 object EdgeEndpointKind {
     const val ITEM = "ITEM"
     const val TODO = "TODO"
+    const val TEXTBOX = "TEXTBOX"
 }
 
 // The edge stores only from/to/type (K5); the curve geometry is derived
@@ -158,6 +160,34 @@ data class TodoItem(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+// Text box (langkah 7, X1; K1–K3): label teks di kanvas — satu blok teks
+// saja, container membulat berlatar yang ukurannya menyesuaikan teks
+// (seperti label Mermaid/button), Enter = baris baru. Posisi Board
+// (posX/posY) + posisi Map (mapX/mapY) = titik tengah kotak, mengikuti
+// pola Todo. Di Map jadi node yang bisa dihubungkan (kind TEXTBOX, K5).
+@Entity(
+    tableName = "text_boxes",
+    foreignKeys = [
+        ForeignKey(
+            entity = Board::class,
+            parentColumns = ["id"],
+            childColumns = ["boardId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["boardId"])]
+)
+data class TextBox(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val boardId: Int,
+    val text: String = "",
+    val posX: Float = 0f,       // X titik tengah kotak di Board (ruang kanvas)
+    val posY: Float = 0f,       // Y titik tengah kotak di Board (ruang kanvas)
+    val mapX: Float = 0f,       // X titik tengah node di Map (layout sendiri, seperti Todo.mapX)
+    val mapY: Float = 0f,       // Y titik tengah node di Map (layout sendiri, seperti Todo.mapY)
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Dao
 interface DroidCanvasDao {
     @Query("SELECT * FROM boards ORDER BY createdAt ASC")
@@ -213,6 +243,9 @@ interface EdgeDao {
     @Query("DELETE FROM edges WHERE (fromKind = 'TODO' AND fromItemId = :todoId) OR (toKind = 'TODO' AND toItemId = :todoId)")
     suspend fun deleteEdgesForTodo(todoId: Int)
 
+    @Query("DELETE FROM edges WHERE (fromKind = 'TEXTBOX' AND fromItemId = :textBoxId) OR (toKind = 'TEXTBOX' AND toItemId = :textBoxId)")
+    suspend fun deleteEdgesForTextBox(textBoxId: Int)
+
     @Query("DELETE FROM edges WHERE boardId = :boardId")
     suspend fun deleteEdgesForBoard(boardId: Int)
 }
@@ -250,11 +283,30 @@ interface TodoDao {
     suspend fun deleteTodoItem(item: TodoItem)
 }
 
-@Database(entities = [Board::class, CanvasItem::class, Edge::class, Todo::class, TodoItem::class], version = 13, exportSchema = false)
+@Dao
+interface TextBoxDao {
+    @Query("SELECT * FROM text_boxes WHERE boardId = :boardId ORDER BY createdAt ASC")
+    fun getTextBoxesForBoard(boardId: Int): Flow<List<TextBox>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTextBox(textBox: TextBox): Long
+
+    @Update
+    suspend fun updateTextBox(textBox: TextBox)
+
+    @Delete
+    suspend fun deleteTextBox(textBox: TextBox)
+
+    @Query("DELETE FROM text_boxes WHERE boardId = :boardId")
+    suspend fun deleteTextBoxesForBoard(boardId: Int)
+}
+
+@Database(entities = [Board::class, CanvasItem::class, Edge::class, Todo::class, TodoItem::class, TextBox::class], version = 14, exportSchema = false)
 abstract class DroidCanvasDatabase : RoomDatabase() {
     abstract fun droidCanvasDao(): DroidCanvasDao
     abstract fun edgeDao(): EdgeDao
     abstract fun todoDao(): TodoDao
+    abstract fun textBoxDao(): TextBoxDao
 
     companion object {
         @Volatile
@@ -476,6 +528,29 @@ abstract class DroidCanvasDatabase : RoomDatabase() {
             }
         }
 
+        // Text box (langkah 7, X1): tabel baru `text_boxes` — label teks
+        // per papan, cermin bentuk `todos` K11 tanpa judul/baris. CREATE
+        // tanpa klausa default, idiom yang sama seperti `todos` (Room
+        // tidak mengharapkan default DB dari default konstruktor Kotlin).
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `text_boxes` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `boardId` INTEGER NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `posX` REAL NOT NULL,
+                        `posY` REAL NOT NULL,
+                        `mapX` REAL NOT NULL,
+                        `mapY` REAL NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`boardId`) REFERENCES `boards`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_text_boxes_boardId` ON `text_boxes` (`boardId`)")
+            }
+        }
+
         fun getDatabase(context: Context): DroidCanvasDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -483,7 +558,7 @@ abstract class DroidCanvasDatabase : RoomDatabase() {
                     DroidCanvasDatabase::class.java,
                     "droid_canvas_database"
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance
@@ -497,7 +572,8 @@ class DroidCanvasRepository(
     private val dao: DroidCanvasDao,
     private val edgeDao: EdgeDao,
     private val todoDao: TodoDao,
-    private val database: DroidCanvasDatabase
+    private val database: DroidCanvasDatabase,
+    private val textBoxDao: TextBoxDao
 ) {
     val allBoards: Flow<List<Board>> = dao.getAllBoards()
 
@@ -563,4 +639,21 @@ class DroidCanvasRepository(
     suspend fun updateTodoItem(item: TodoItem) = todoDao.updateTodoItem(item)
 
     suspend fun deleteTodoItem(item: TodoItem) = todoDao.deleteTodoItem(item)
+
+    // Text box (langkah 7, X1: data layer only)
+    fun getTextBoxesForBoard(boardId: Int): Flow<List<TextBox>> = textBoxDao.getTextBoxesForBoard(boardId)
+
+    suspend fun insertTextBox(textBox: TextBox): Long = textBoxDao.insertTextBox(textBox)
+
+    suspend fun updateTextBox(textBox: TextBox) = textBoxDao.updateTextBox(textBox)
+
+    // Hapus text box + garisnya dalam SATU transaksi — cermin deleteTodo;
+    // garis ke/dari text box ikut hilang. Hapus papan tidak perlu ini: FK
+    // boardId di `edges` dan `text_boxes` tetap ada.
+    suspend fun deleteTextBox(textBox: TextBox) = database.withTransaction {
+        edgeDao.deleteEdgesForTextBox(textBox.id)
+        textBoxDao.deleteTextBox(textBox)
+    }
+
+    suspend fun deleteTextBoxesForBoard(boardId: Int) = textBoxDao.deleteTextBoxesForBoard(boardId)
 }
