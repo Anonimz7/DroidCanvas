@@ -154,7 +154,7 @@ laporan jujur (kompilasi terbukti ≠ perilaku terbukti; uji perangkat di X7).
 | X1 | Data | Entitas `TextBox` + `TextBoxDao` + migrasi 13→14 + kind `TEXTBOX` + cascade repository + wiring `MainActivity` (§4.1) | **Selesai 2026-12-17** (kode; kompilasi via build Actions, migrasi di data nyata = X7) |
 | X2 | ViewModel | Aliran `textBoxes` (db + override posisi Map, pola todo) + CRUD + `addTextBoxAtCenter` + posisi Board/Map; tanpa snapshot undo (§6) | **Selesai 2026-12-17** (kode; kompilasi via build Actions) |
 | X3 | UI tambah | Seksi TEXT BOX di bawah TODO + demo + Blank + konfirmasi + dialog teks (§4.2) | **Selesai 2026-12-17** (kode; kompilasi via build Actions; kotak di kanvas = X4) |
-| X4 | Board | Kartu container mengikuti teks + geser/ketuk/long-press + dialog ubah + hapus konfirmasi (§4.3) | Belum |
+| X4 | Board | Kartu container mengikuti teks + geser/ketuk/long-press + dialog ubah + hapus konfirmasi (§4.3) | **Selesai 2026-12-17** (kode; kompilasi via build Actions; perilaku = uji perangkat X7) |
 | X5 | Map | Node + port + lebar per node di geometri + edge ke/dari text box + ketuk ubah teks (§4.3) | Belum |
 | X6 | Save/Open | `textBoxes[]` + kind `TEXTBOX` di Saver/Opener + skema/contoh manifest + unit test round-trip & penolakan (§4.4) | Belum |
 | X7 | Uji perangkat | Instal menimpa (migrasi 13→14 di data nyata); tambah/isi/Enter, geser, ketuk ubah, long-press hapus di Board; node + edge gambar↔text box & text box↔todo di Map; Save → Open utuh | Belum |
