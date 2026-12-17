@@ -25,6 +25,7 @@ import com.example.data.ProjectOpener
 import com.example.data.ProjectFileStore
 import com.example.data.ProjectSaver
 import com.example.data.SavedStroke
+import com.example.data.TextBox
 import com.example.data.Todo
 import com.example.data.TodoItem
 import kotlinx.coroutines.Dispatchers
@@ -236,6 +237,34 @@ class DroidCanvasViewModel(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
+
+    // Text box untuk papan aktif (langkah 7, X2) — pola yang sama persis
+    // seperti todos di atas: aliran DB + override posisi Map di memori
+    // (drag node text box di Map), supaya garis yang menempel ikut
+    // bergerak live.
+    private val dbTextBoxes: StateFlow<List<TextBox>> = _currentBoardId
+        .flatMapLatest { boardId ->
+            if (boardId != null) {
+                repository.getTextBoxesForBoard(boardId)
+            } else {
+                flowOf(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
+
+    private val _textBoxOverrides = MutableStateFlow<Map<Int, TextBox>>(emptyMap())
+
+    val textBoxes: StateFlow<List<TextBox>> = combine(dbTextBoxes, _textBoxOverrides) { dbItems, overrides ->
+        dbItems.map { textBox -> overrides[textBox.id] ?: textBox }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
 
     private val _valuesResults = MutableStateFlow<Map<Int, ValuesResult>>(emptyMap())
     val valuesResults: StateFlow<Map<Int, ValuesResult>> = _valuesResults.asStateFlow()
@@ -1835,6 +1864,65 @@ class DroidCanvasViewModel(
         return withContext(Dispatchers.IO) {
             repository.insertTodo(
                 Todo(boardId = boardId, title = title, posX = boardCx, posY = boardCy, mapX = mapCx, mapY = mapCy)
+            )
+        }
+    }
+
+    // Text box (langkah 7, X2: thin pass-throughs; UI tambah dan gesture
+    // adalah X3–X5). No undo snapshot — text box bergabung ke item
+    // terbuka T7 todo (text-box.md §6), jadi hapus wajib konfirmasi di UI.
+    fun updateTextBox(textBox: TextBox, text: String) {
+        if (textBox.text == text) return
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateTextBox(textBox.copy(text = text))
+        }
+    }
+
+    fun deleteTextBox(textBox: TextBox) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.deleteTextBox(textBox)
+        }
+    }
+
+    // Geser text box (X4, Board; X5, Map): satu tulis DB saat drag
+    // dilepas, pola updateTodoPosition. No undo snapshot (§6).
+    fun updateTextBoxPosition(textBox: TextBox, posX: Float, posY: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateTextBox(textBox.copy(posX = posX, posY = posY))
+        }
+    }
+
+    // Posisi node text box di Map (X5): cermin
+    // updateTodoMapPositionInMemory / commitTodoMapPosition.
+    fun updateTextBoxMapPositionInMemory(textBox: TextBox, mapX: Float, mapY: Float) {
+        val updated = textBox.copy(mapX = mapX, mapY = mapY)
+        _textBoxOverrides.update { current -> current + (textBox.id to updated) }
+    }
+
+    fun commitTextBoxMapPosition(textBox: TextBox, mapX: Float, mapY: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = textBox.copy(mapX = mapX, mapY = mapY)
+            repository.updateTextBox(updated)
+            _textBoxOverrides.update { current -> current - textBox.id }
+        }
+    }
+
+    // Sisip blank text box di tengah tampilan yang terlihat (K4). Kedua
+    // posisi diisi sekaligus — pusat Board (dari kamera Board) dan pusat
+    // Map (dari kamera Map) — supaya text box langsung berada di tengah
+    // di tampilan mana pun ia dibuka, tanpa lewat sentinel grid (0,0).
+    // Yang disimpan adalah titik TENGAH kotak (pola todo). Mengembalikan
+    // id baris supaya pemanggil (X3) bisa langsung membuka dialog isi
+    // teks untuk text box itu. viewportWidth/Height dalam px.
+    suspend fun addTextBoxAtCenter(text: String, viewportWidth: Float, viewportHeight: Float): Long? {
+        val boardId = _currentBoardId.value ?: return null
+        val boardCx = (viewportWidth / 2f - canvasTranslateX) / canvasScale
+        val boardCy = (viewportHeight / 2f - canvasTranslateY) / canvasScale
+        val mapCx = (viewportWidth / 2f - mapTranslateX) / mapScale
+        val mapCy = (viewportHeight / 2f - mapTranslateY) / mapScale
+        return withContext(Dispatchers.IO) {
+            repository.insertTextBox(
+                TextBox(boardId = boardId, text = text, posX = boardCx, posY = boardCy, mapX = mapCx, mapY = mapCy)
             )
         }
     }
