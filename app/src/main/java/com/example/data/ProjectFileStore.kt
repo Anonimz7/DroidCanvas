@@ -148,9 +148,13 @@ object ProjectFileStore {
         existingUri: Uri?
     ): Uri {
         // 1. Uri tersimpan → timpa isinya langsung, tanpa lookup.
+        // Mode "wt" (bukan "w"): "w" di MediaStore tidak memotong sisa
+        // berkas lama, jadi arsip baru yang lebih pendek (mis. sesudah
+        // goresan dihapus) meninggalkan ekor arsip lama dan berkasnya
+        // gagal dibuka (laporan user 2026-12-18).
         if (existingUri != null) {
             try {
-                resolver.openOutputStream(existingUri, "w")?.use { out ->
+                resolver.openOutputStream(existingUri, "wt")?.use { out ->
                     FileInputStream(sourceFile).use { input -> input.copyTo(out) }
                 } ?: throw IllegalStateException("Tidak bisa menulis berkas $displayName")
                 return existingUri
@@ -168,7 +172,7 @@ object ProjectFileStore {
         val existing = findMediaStoreUri(resolver, displayName)
         if (existing != null) {
             try {
-                resolver.openOutputStream(existing, "w")?.use { out ->
+                resolver.openOutputStream(existing, "wt")?.use { out ->
                     FileInputStream(sourceFile).use { input -> input.copyTo(out) }
                 } ?: throw IllegalStateException("Tidak bisa menulis berkas $displayName")
                 return existing
