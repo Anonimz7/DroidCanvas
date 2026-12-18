@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
@@ -850,6 +851,21 @@ class DroidCanvasViewModel(
     fun openProject(uri: Uri) {
         if (openState is OpenState.Opening) return
         openState = OpenState.Opening
+        // Izin Uri dari pemilih berkas hanya hidup selama proses ini;
+        // target Save papan baru adalah berkas asal itu, jadi izinnya
+        // harus dijadikan permanen SEKARANG — tanpa ini Save sesudah
+        // aplikasi keluar-masuk ditolak Android (permission denial,
+        // ditemukan user 2026-12-18). Sebagian penyedia tidak menawarkan
+        // izin permanen/tulis: abaikan, Save punya jalur cadangan
+        // (ProjectFileStore jatuh ke Download/droidcanvas).
+        try {
+            appContext.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Izin permanen Uri Open tidak tersedia: ${e.message}")
+        }
         viewModelScope.launch(Dispatchers.IO) {
             val tempFile = File(appContext.cacheDir, "open-${UUID.randomUUID()}.dc")
             try {

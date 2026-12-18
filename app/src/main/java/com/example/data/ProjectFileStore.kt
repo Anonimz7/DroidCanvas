@@ -31,6 +31,14 @@ import java.io.FileOutputStream
  *   (DISPLAY_NAME + RELATIVE_PATH) gagal di perangkat user, dua ejaan
  *   garis miring sudah dicoba. Lookup hanya jadi cadangan (berdasarkan
  *   nama saja, folder dicocokkan di kode).
+ * - Uri tersimpan bisa basi dua cara: berkas dihapus dari luar
+ *   (FileNotFoundException) atau izinnya mati — Uri hasil Open tanpa
+ *   izin permanen, atau berkas milik identitas aplikasi sebelum data
+ *   dihapus (SecurityException "permission denial", ditemukan user
+ *   2026-12-18). Keduanya jatuh ke lookup/insert, bukan gagal Save;
+ *   insert bisa menghasilkan nama `X (1).dc` bila nama lama masih
+ *   ditempati berkas yang tidak bisa ditulis — Uri hasil insert itulah
+ *   yang disimpan sebagai target berikutnya.
  * - Kelas murni tanpa Room/ViewModel/Compose — hanya `ContentResolver` +
  *   `java.io`, seperti `ProjectSaver`.
  */
@@ -76,7 +84,7 @@ object ProjectFileStore {
      *
      * [existingUri] = Uri berkas target yang sudah disimpan sebelumnya
      * (bila ada): timpa langsung tanpa lookup. Uri basi (berkas dihapus
-     * dari luar) jatuh ke lookup/insert di bawah.
+     * dari luar, atau izinnya mati) jatuh ke lookup/insert di bawah.
      */
     @Throws(Exception::class)
     fun writeProjectFile(
@@ -148,17 +156,29 @@ object ProjectFileStore {
                 return existingUri
             } catch (e: FileNotFoundException) {
                 // Uri basi (berkas dihapus dari luar) → lanjut ke
-                // lookup/insert di bawah; hanya ini yang ditangkap —
-                // gagal tulis lain (mis. disk penuh) tetap gagal jujur.
+                // lookup/insert di bawah.
+            } catch (e: SecurityException) {
+                // Izin Uri mati (hasil Open tanpa izin permanen, atau
+                // berkas milik identitas aplikasi lama) → lanjut ke
+                // lookup/insert; Save tidak boleh gagal hanya karena
+                // target lama tidak bisa ditulis lagi (2026-12-18).
             }
         }
         // 2. Cadangan: cari berdasarkan nama, timpa bila ketemu.
         val existing = findMediaStoreUri(resolver, displayName)
         if (existing != null) {
-            resolver.openOutputStream(existing, "w")?.use { out ->
-                FileInputStream(sourceFile).use { input -> input.copyTo(out) }
-            } ?: throw IllegalStateException("Tidak bisa menulis berkas $displayName")
-            return existing
+            try {
+                resolver.openOutputStream(existing, "w")?.use { out ->
+                    FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+                } ?: throw IllegalStateException("Tidak bisa menulis berkas $displayName")
+                return existing
+            } catch (e: FileNotFoundException) {
+                // Baris MediaStore basi → insert baru di bawah.
+            } catch (e: SecurityException) {
+                // Berkas senama milik identitas aplikasi lama (mis.
+                // sebelum data dihapus) tidak bisa ditimpa → insert
+                // baru di bawah (MediaStore memberi nama `X (1).dc`).
+            }
         }
         // 3. Belum ada → sisipkan baris baru.
         val values = ContentValues().apply {
