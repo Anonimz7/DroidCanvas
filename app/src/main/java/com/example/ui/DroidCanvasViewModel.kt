@@ -650,6 +650,19 @@ class DroidCanvasViewModel(
         }
     }
 
+    // Hapus satu goresan dari daftar Layers (2026-12-18): di kanvas
+    // goresan hanya bisa di-undo berurutan / dihapus penghapus /
+    // dibersihkan semua. Snapshot undo goresan yang sama, jadi hapus
+    // dari Layers bisa dibatalkan dengan undo saat mode draw.
+    fun deleteStroke(strokeId: String) {
+        val updated = _drawingStrokes.value.filter { it.id != strokeId }
+        if (updated.size == _drawingStrokes.value.size) return
+        saveDrawingStateToUndo()
+        _drawingStrokes.value = updated
+        val boardId = _currentBoardId.value ?: return
+        saveDrawingStrokes(boardId, updated)
+    }
+
     fun saveDrawingStrokes(boardId: Int, strokes: List<DrawingStroke>) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -2271,6 +2284,20 @@ class DroidCanvasViewModel(
         
         selectItem(item.id)
 
+        animateBoardCenter(targetTranslateX, targetTranslateY)
+    }
+
+    // Lompat ke titik tengah objek non-gambar dari Layers (2026-12-18):
+    // todo/text box menyimpan posisi Board sebagai titik tengah kartu,
+    // goresan memakai tengah kotak pembatas titik-titiknya. Skala kamera
+    // tidak diubah, sama seperti centerOnItem.
+    fun centerOnCanvasPoint(centerX: Float, centerY: Float, viewportWidth: Float, viewportHeight: Float) {
+        val targetTranslateX = viewportWidth / 2f - centerX * canvasScale
+        val targetTranslateY = viewportHeight / 2f - centerY * canvasScale
+        animateBoardCenter(targetTranslateX, targetTranslateY)
+    }
+
+    private fun animateBoardCenter(targetTranslateX: Float, targetTranslateY: Float) {
         centerJob?.cancel()
         centerJob = viewModelScope.launch(Dispatchers.Main) {
             isCenteringAnimated = true

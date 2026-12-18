@@ -90,6 +90,7 @@ import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.AlignHorizontalLeft
@@ -381,7 +382,11 @@ fun DroidCanvasScreen(
                             onSettingsClick = { showSettingsDialog = true },
                             onClearBoardClick = { showClearConfirmDialog = true },
                             modifier = Modifier.fillMaxSize(),
-                            onCropItemClick = { cropTargetItem = it }
+                            onCropItemClick = { cropTargetItem = it },
+                            onJumpToBoard = {
+                                viewMode = MapViewMode.BOARD
+                                coroutineScope.launch { drawerState.close() }
+                            }
                         )
                     }
                 }
@@ -427,7 +432,8 @@ fun DroidCanvasScreen(
                                     modifier = Modifier
                                         .width(300.dp)
                                         .fillMaxHeight(),
-                                    onCropItemClick = { cropTargetItem = it }
+                                    onCropItemClick = { cropTargetItem = it },
+                                    onJumpToBoard = { viewMode = MapViewMode.BOARD }
                                 )
 
                                 Box(
@@ -4985,7 +4991,11 @@ fun SidebarContent(
     onSettingsClick: () -> Unit,
     onClearBoardClick: () -> Unit,
     modifier: Modifier = Modifier,
-    onCropItemClick: (CanvasItem) -> Unit = {}
+    onCropItemClick: (CanvasItem) -> Unit = {},
+    // Lompat dari Layers selalu ke Board (keputusan 2026-12-18):
+    // pemanggil mengganti viewMode ke BOARD; di HP sekalian menutup
+    // drawer supaya objek tujuan kelihatan.
+    onJumpToBoard: () -> Unit = {}
 ) {
     val boards by viewModel.boards.collectAsState()
     val visibleBoards = boards
@@ -5024,6 +5034,19 @@ fun SidebarContent(
     var textBoxTextId by remember { mutableStateOf<Long?>(null) }
     var textBoxTextDraft by remember { mutableStateOf("") }
     val textBoxScope = rememberCoroutineScope()
+    // Layers objek non-gambar (2026-12-18): lipat/buka tiga seksi +
+    // dialog ubah/hapus dari daftar. Dialognya tinggal di cabang
+    // LAYERS (dialog cabang DRAW tidak ikut compose di tab ini).
+    var isLayerTodosExpanded by remember { mutableStateOf(true) }
+    var isLayerTextBoxesExpanded by remember { mutableStateOf(true) }
+    var isLayerStrokesExpanded by remember { mutableStateOf(true) }
+    var layerTodoEditId by remember { mutableStateOf<Int?>(null) }
+    var layerTodoEditDraft by remember { mutableStateOf("") }
+    var layerTextBoxEditId by remember { mutableStateOf<Int?>(null) }
+    var layerTextBoxEditDraft by remember { mutableStateOf("") }
+    var layerTodoToDelete by remember { mutableStateOf<Todo?>(null) }
+    var layerTextBoxToDelete by remember { mutableStateOf<TextBox?>(null) }
+    var layerStrokeToDelete by remember { mutableStateOf<DrawingStroke?>(null) }
 
     // Active Tab State
     var selectedTab by remember { mutableStateOf(SidebarTab.BOARD) }
@@ -7430,6 +7453,412 @@ fun SidebarContent(
                                     }
                                 }
                             }
+                    }
+
+                    // Seksi objek non-gambar (2026-12-18, permintaan user):
+                    // todo/text box/goresan ikut tampil di Layers. Ketuk
+                    // baris = lompat ke objeknya di Board (dari Map pindah
+                    // ke Board dulu, di HP drawer ditutup); pensil = ubah
+                    // judul/teks; tempat sampah = hapus berkonfirmasi
+                    // (todo/text box belum ikut undo; goresan ikut
+                    // snapshot undo goresan).
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SidebarSectionHeader(
+                            title = "TODOS (${todos.size})",
+                            isExpanded = isLayerTodosExpanded,
+                            onToggle = { isLayerTodosExpanded = !isLayerTodosExpanded }
+                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isLayerTodosExpanded,
+                            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                        ) {
+                            if (todos.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "No todos on this board.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(12.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    todos.forEach { todo ->
+                                        val rows = todoItems.filter { it.todoId == todo.id }
+                                        val doneCount = rows.count { it.done }
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onJumpToBoard()
+                                                    viewModel.centerOnCanvasPoint(todo.posX, todo.posY, viewportWidth, viewportHeight)
+                                                }
+                                                .testTag("layer_todo_${todo.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.CheckBox,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = todo.title.ifBlank { "Todo tanpa judul" },
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "$doneCount/${rows.size} selesai",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        layerTodoEditId = todo.id
+                                                        layerTodoEditDraft = todo.title
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = "Ubah judul todo",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { layerTodoToDelete = todo },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Hapus todo",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SidebarSectionHeader(
+                            title = "TEXT BOXES (${textBoxes.size})",
+                            isExpanded = isLayerTextBoxesExpanded,
+                            onToggle = { isLayerTextBoxesExpanded = !isLayerTextBoxesExpanded }
+                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isLayerTextBoxesExpanded,
+                            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                        ) {
+                            if (textBoxes.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "No text boxes on this board.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(12.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    textBoxes.forEach { textBox ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onJumpToBoard()
+                                                    viewModel.centerOnCanvasPoint(textBox.posX, textBox.posY, viewportWidth, viewportHeight)
+                                                }
+                                                .testTag("layer_text_box_${textBox.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.TextFields,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text(
+                                                    text = textBox.text.ifBlank { "Teks kosong" },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                IconButton(
+                                                    onClick = {
+                                                        layerTextBoxEditId = textBox.id
+                                                        layerTextBoxEditDraft = textBox.text
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = "Ubah teks",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { layerTextBoxToDelete = textBox },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Hapus text box",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SidebarSectionHeader(
+                            title = "STROKES (${drawingStrokes.size})",
+                            isExpanded = isLayerStrokesExpanded,
+                            onToggle = { isLayerStrokesExpanded = !isLayerStrokesExpanded }
+                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isLayerStrokesExpanded,
+                            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                        ) {
+                            if (drawingStrokes.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "No drawing strokes on this board.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                        modifier = Modifier.padding(12.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    drawingStrokes.forEachIndexed { index, stroke ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    if (stroke.points.isNotEmpty()) {
+                                                        val centerX = (stroke.points.minOf { it.x } + stroke.points.maxOf { it.x }) / 2f
+                                                        val centerY = (stroke.points.minOf { it.y } + stroke.points.maxOf { it.y }) / 2f
+                                                        onJumpToBoard()
+                                                        viewModel.centerOnCanvasPoint(centerX, centerY, viewportWidth, viewportHeight)
+                                                    }
+                                                }
+                                                .testTag("layer_stroke_${stroke.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(14.dp)
+                                                        .background(
+                                                            color = Color(stroke.color),
+                                                            shape = androidx.compose.foundation.shape.CircleShape
+                                                        )
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "Goresan ${index + 1}",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = "${stroke.points.size} titik",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { layerStrokeToDelete = stroke },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Hapus goresan",
+                                                        tint = MaterialTheme.colorScheme.error,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Dialog ubah/hapus dari daftar Layers (2026-12-18).
+                    layerTodoEditId?.let { editId ->
+                        AlertDialog(
+                            onDismissRequest = { layerTodoEditId = null },
+                            title = { Text("Ubah judul todo") },
+                            text = {
+                                OutlinedTextField(
+                                    value = layerTodoEditDraft,
+                                    onValueChange = { layerTodoEditDraft = it },
+                                    label = { Text("Judul") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("layer_todo_title_input")
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    todos.firstOrNull { it.id == editId }?.let { target ->
+                                        viewModel.updateTodo(target, layerTodoEditDraft)
+                                    }
+                                    layerTodoEditId = null
+                                }) {
+                                    Text("Simpan")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { layerTodoEditId = null }) {
+                                    Text("Batal")
+                                }
+                            }
+                        )
+                    }
+                    layerTextBoxEditId?.let { editId ->
+                        AlertDialog(
+                            onDismissRequest = { layerTextBoxEditId = null },
+                            title = { Text("Ubah teks") },
+                            text = {
+                                OutlinedTextField(
+                                    value = layerTextBoxEditDraft,
+                                    onValueChange = { layerTextBoxEditDraft = it },
+                                    label = { Text("Teks") },
+                                    placeholder = { Text("Tulis teks...") },
+                                    minLines = 3,
+                                    maxLines = 8,
+                                    modifier = Modifier.fillMaxWidth().testTag("layer_text_box_input")
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    textBoxes.firstOrNull { it.id == editId }?.let { target ->
+                                        viewModel.updateTextBox(target, layerTextBoxEditDraft)
+                                    }
+                                    layerTextBoxEditId = null
+                                }) {
+                                    Text("Simpan")
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { layerTextBoxEditId = null }) {
+                                    Text("Batal")
+                                }
+                            }
+                        )
+                    }
+                    layerTodoToDelete?.let { target ->
+                        AlertDialog(
+                            onDismissRequest = { layerTodoToDelete = null },
+                            title = { Text("Hapus todo?") },
+                            text = { Text("Todo \"${target.title.ifBlank { "tanpa judul" }}\" dan semua barisnya dihapus. Tindakan ini belum bisa di-undo.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    viewModel.deleteTodo(target)
+                                    layerTodoToDelete = null
+                                }) {
+                                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { layerTodoToDelete = null }) {
+                                    Text("Batal")
+                                }
+                            }
+                        )
+                    }
+                    layerTextBoxToDelete?.let { target ->
+                        AlertDialog(
+                            onDismissRequest = { layerTextBoxToDelete = null },
+                            title = { Text("Hapus text box?") },
+                            text = { Text("Text box ini dihapus. Tindakan ini belum bisa di-undo.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    viewModel.deleteTextBox(target)
+                                    layerTextBoxToDelete = null
+                                }) {
+                                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { layerTextBoxToDelete = null }) {
+                                    Text("Batal")
+                                }
+                            }
+                        )
+                    }
+                    layerStrokeToDelete?.let { target ->
+                        AlertDialog(
+                            onDismissRequest = { layerStrokeToDelete = null },
+                            title = { Text("Hapus goresan?") },
+                            text = { Text("Goresan ini dihapus. Bisa dibatalkan dengan undo saat mode draw.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    viewModel.deleteStroke(target.id)
+                                    layerStrokeToDelete = null
+                                }) {
+                                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { layerStrokeToDelete = null }) {
+                                    Text("Batal")
+                                }
+                            }
+                        )
                     }
                     }
                 }
