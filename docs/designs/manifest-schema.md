@@ -101,6 +101,7 @@ skema ini — penolakan duplikat adalah aturan UI saat membuat garis.
 | `title` | string | Tidak (default `""`) | Judul todo (kepala, tidak bisa dicentang). Kosong = "Todo kosong" di UI. |
 | `posX`, `posY` | number | Tidak (default `0`) | Posisi kartu di kanvas Board. |
 | `mapX`, `mapY` | number | Tidak (default `0`) | Posisi node di Map. `0, 0` = belum diposisikan (sentinel grid Map). |
+| `scale` | number | Tidak (default `1`) | Ukuran kartu (S5, ADR-030): pengali tampilan 220dp; dijepit 0,5–3 saat Open. Arsip lama tanpa field ini = 100%. |
 | `createdAt` | integer | Tidak (default `0`) | Epoch ms; menentukan urutan tampil todo. |
 | `items` | array | Tidak (default `[]`) | Baris di bawah judul, urutan = urutan tampil. Tiap baris: `text` (string, default `""`), `done` (boolean, default `false`), `createdAt` (integer, default `0`). |
 
@@ -115,6 +116,7 @@ Posisi todo mengikuti pola item: posisi Board + posisi Map dipisah.
 | `text` | string | Tidak (default `""`) | Isi label; `\n` = baris baru (Enter). Kosong = "Teks kosong" di UI. |
 | `posX`, `posY` | number | Tidak (default `0`) | Titik tengah kotak di kanvas Board. |
 | `mapX`, `mapY` | number | Tidak (default `0`) | Titik tengah node di Map. `0, 0` = belum diposisikan (sentinel grid Map). |
+| `scale` | number | Tidak (default `1`) | Ukuran kotak (S5, ADR-030): pengali tampilan label; dijepit 0,5–3 saat Open. Arsip lama tanpa field ini = 100%. |
 | `createdAt` | integer | Tidak (default `0`) | Epoch ms; menentukan urutan tampil text box. |
 
 `textBoxes[]` sendiri opsional di tingkat atas (absen = tanpa text box).

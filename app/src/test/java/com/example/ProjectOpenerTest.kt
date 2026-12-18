@@ -639,11 +639,13 @@ class ProjectOpenerTest {
         val todo = Todo(
             id = 1, boardId = 7, title = "Belanja",
             posX = 120f, posY = 400f, mapX = 40f, mapY = 500f,
+            scale = 1.5f,
             createdAt = 1795054800000L
         )
         val textBox1 = TextBox(
             id = 1, boardId = 7, text = "Label utama\nbaris kedua",
             posX = 600f, posY = 200f, mapX = 700f, mapY = 300f,
+            scale = 2f,
             createdAt = 1795054800000L
         )
         val textBox2 = TextBox(
@@ -688,12 +690,16 @@ class ProjectOpenerTest {
         assertEquals(700.0, openedBox1.mapX.toDouble(), 0.001)
         assertEquals(300.0, openedBox1.mapY.toDouble(), 0.001)
         assertEquals(1795054800000L, openedBox1.createdAt)
+        // Ukuran ikut round-trip (S5, ADR-030); yang tidak diatur = 1.
+        assertEquals(2.0, openedBox1.scale.toDouble(), 0.001)
+        assertEquals(1.0, openedBox2.scale.toDouble(), 0.001)
         assertEquals("", openedBox2.text)
         assertEquals(1795054801000L, openedBox2.createdAt)
 
         // --- garis: ujung ter-resolve ke id BARU + kind ikut ---
         val items = runBlocking { database.droidCanvasDao().getItemsForBoard(result.boardId).first() }
         val todos = runBlocking { database.todoDao().getTodosForBoard(result.boardId).first() }
+        assertEquals(1.5, todos.single().scale.toDouble(), 0.001)
         val edges = runBlocking { database.edgeDao().getEdgesForBoard(result.boardId).first() }
         assertEquals(2, edges.size)
         val openedEdge1 = edges.single { it.type == "REFERENCES" }
@@ -736,6 +742,33 @@ class ProjectOpenerTest {
             mapOf("images/u1_full.jpg" to byteArrayOf(1), "images/u1_thumb.jpg" to byteArrayOf(2))
         )
         assertOpenFails(archive, "duplikat")
+    }
+
+    @Test
+    fun `scale todo dan text box absen jadi 1 dan di luar rentang dijepit`() {
+        val archive = File(workDir, "scale-absen-jepit.dc")
+        val todos = JSONArray().put(
+            JSONObject().apply {
+                put("uuid", "t1"); put("title", "Lama")
+                put("posX", 10); put("posY", 20); put("mapX", 30); put("mapY", 40)
+                put("createdAt", 1795054800000L)
+            }
+        )
+        val textBoxes = JSONArray()
+            .put(textBoxJson("b1"))
+            .put(textBoxJson("b2").apply { put("scale", 99) })
+        writeArchive(
+            archive,
+            manifestWithItem(todos = todos, textBoxes = textBoxes),
+            mapOf("images/u1_full.jpg" to byteArrayOf(1), "images/u1_thumb.jpg" to byteArrayOf(2))
+        )
+        val result = runBlocking { ProjectOpener.open(archive, filesDir, database) }
+        val openedTodos = runBlocking { database.todoDao().getTodosForBoard(result.boardId).first() }
+        assertEquals(1.0, openedTodos.single().scale.toDouble(), 0.001)
+        val openedBoxes = runBlocking { database.textBoxDao().getTextBoxesForBoard(result.boardId).first() }
+        assertEquals(2, openedBoxes.size)
+        assertEquals(1.0, openedBoxes[0].scale.toDouble(), 0.001)
+        assertEquals(3.0, openedBoxes[1].scale.toDouble(), 0.001)
     }
 
     // ------------------------------------------------------------------

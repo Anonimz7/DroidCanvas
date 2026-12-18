@@ -289,6 +289,8 @@ object ProjectSaver {
             todoJson.put("posY", todo.posY)
             todoJson.put("mapX", todo.mapX)
             todoJson.put("mapY", todo.mapY)
+            // Ukuran kartu (S5, ADR-030): field aditif, formatVersion tetap 1.
+            todoJson.put("scale", todo.scale)
             todoJson.put("createdAt", todo.createdAt)
             val rowsJson = JSONArray()
             for (row in todoItems.filter { it.todoId == todo.id }) {
@@ -314,6 +316,8 @@ object ProjectSaver {
             textBoxJson.put("posY", textBox.posY)
             textBoxJson.put("mapX", textBox.mapX)
             textBoxJson.put("mapY", textBox.mapY)
+            // Ukuran kotak (S5, ADR-030): field aditif, formatVersion tetap 1.
+            textBoxJson.put("scale", textBox.scale)
             textBoxJson.put("createdAt", textBox.createdAt)
             textBoxesJson.put(textBoxJson)
         }

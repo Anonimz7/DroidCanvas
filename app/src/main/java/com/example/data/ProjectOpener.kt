@@ -406,6 +406,10 @@ object ProjectOpener {
             posY = optNumber(todoJson, "posY", "$path.posY", 0f),
             mapX = optNumber(todoJson, "mapX", "$path.mapX", 0f),
             mapY = optNumber(todoJson, "mapY", "$path.mapY", 0f),
+            // Ukuran (S5, ADR-030): opsional, arsip lama = 1; dijepit ke
+            // rentang ViewModel supaya arsip rusak tidak membuat kartu
+            // raksasa/mikro.
+            scale = optNumber(todoJson, "scale", "$path.scale", 1f).coerceIn(0.5f, 3f),
             createdAt = optLong(todoJson, "createdAt", "$path.createdAt", 0L),
             items = rows
         )
@@ -437,6 +441,7 @@ object ProjectOpener {
             posY = optNumber(textBoxJson, "posY", "$path.posY", 0f),
             mapX = optNumber(textBoxJson, "mapX", "$path.mapX", 0f),
             mapY = optNumber(textBoxJson, "mapY", "$path.mapY", 0f),
+            scale = optNumber(textBoxJson, "scale", "$path.scale", 1f).coerceIn(0.5f, 3f),
             createdAt = optLong(textBoxJson, "createdAt", "$path.createdAt", 0L)
         )
     }
@@ -582,6 +587,7 @@ object ProjectOpener {
                     posY = todo.posY,
                     mapX = todo.mapX,
                     mapY = todo.mapY,
+                    scale = todo.scale,
                     createdAt = todo.createdAt
                 )
             ).toInt()
@@ -610,6 +616,7 @@ object ProjectOpener {
                     posY = textBox.posY,
                     mapX = textBox.mapX,
                     mapY = textBox.mapY,
+                    scale = textBox.scale,
                     createdAt = textBox.createdAt
                 )
             ).toInt()
@@ -731,6 +738,7 @@ object ProjectOpener {
         val posY: Float,
         val mapX: Float,
         val mapY: Float,
+        val scale: Float,
         val createdAt: Long,
         val items: List<ParsedTodoItem>
     )
@@ -748,6 +756,7 @@ object ProjectOpener {
         val posY: Float,
         val mapX: Float,
         val mapY: Float,
+        val scale: Float,
         val createdAt: Long
     )
 
