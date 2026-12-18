@@ -4274,6 +4274,11 @@ fun TodoCardView(
         modifier = modifier
             .offset { IntOffset((todo.posX + dragOffset.x).roundToInt(), (todo.posY + dragOffset.y).roundToInt()) }
             .graphicsLayer {
+                // Ukuran dari Layers (S2, ADR-030): skala visual tentang
+                // titik tengah kartu (pivot bawaan), posisi tersimpan
+                // tetap titik tengahnya.
+                scaleX = todo.scale
+                scaleY = todo.scale
                 translationX = -size.width / 2f
                 translationY = -size.height / 2f
             }
@@ -4309,7 +4314,11 @@ fun TodoCardView(
                             val dragChange = event.changes.firstOrNull { it.id == down.id }
                             if (dragChange != null) {
                                 if (dragChange.pressed) {
-                                    val dragAmount = dragChange.position - dragChange.previousPosition
+                                    // Delta sentuhan datang dalam koordinat
+                                    // lokal pra-skala; kali scale supaya
+                                    // kartu mengikuti jari 1:1 di ruang
+                                    // kanvas (S2, ADR-030).
+                                    val dragAmount = (dragChange.position - dragChange.previousPosition) * latestTodo.scale
                                     if (dragAmount != Offset.Zero) {
                                         accumulatedDrag += dragAmount
                                         if (accumulatedDrag.getDistance() > 10f) {
@@ -4494,6 +4503,11 @@ fun TextBoxCardView(
         modifier = modifier
             .offset { IntOffset((textBox.posX + dragOffset.x).roundToInt(), (textBox.posY + dragOffset.y).roundToInt()) }
             .graphicsLayer {
+                // Ukuran dari Layers (S2, ADR-030): skala visual tentang
+                // titik tengah kotak (pivot bawaan); batas lipat 280dp
+                // ikut terkali karena seluruh kotak yang diskala.
+                scaleX = textBox.scale
+                scaleY = textBox.scale
                 translationX = -size.width / 2f
                 translationY = -size.height / 2f
             }
@@ -4520,7 +4534,9 @@ fun TextBoxCardView(
                             val dragChange = event.changes.firstOrNull { it.id == down.id }
                             if (dragChange != null) {
                                 if (dragChange.pressed) {
-                                    val dragAmount = dragChange.position - dragChange.previousPosition
+                                    // Delta pra-skala dikali scale: kotak
+                                    // mengikuti jari 1:1 (S2, ADR-030).
+                                    val dragAmount = (dragChange.position - dragChange.previousPosition) * latestTextBox.scale
                                     if (dragAmount != Offset.Zero) {
                                         accumulatedDrag += dragAmount
                                         if (accumulatedDrag.getDistance() > 10f) {
