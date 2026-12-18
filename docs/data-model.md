@@ -83,6 +83,7 @@ dicentang); baris-barisnya hidup di `todo_items`.
 | `title` | TEXT, default `''` | Judul (dulu `text` — diganti di migrasi 12–13; todo lama direset, tidak dimigrasi) |
 | `posX`, `posY` | REAL, default 0 | Posisi di Board (ruang kanvas) — titik tengah kartu |
 | `mapX`, `mapY` | REAL, default 0 | Posisi node di Map (0,0 = belum diposisikan, sentinel grid seperti item) |
+| `scale` | REAL, default DB 1 | Ukuran kartu (migrasi 14–15, 2026-12-18): pengali tampilan 220dp, rentang 0,5–3, diatur dari Layers |
 | `createdAt` | INTEGER | `System.currentTimeMillis()`; urutan load `ORDER BY createdAt ASC` |
 
 ### Tabel `todo_items` (migrasi 12–13, K11)
@@ -112,6 +113,7 @@ baris baru. Di Map jadi node ujung edge kind `TEXTBOX`.
 | `text` | TEXT, default `''` | Isi teks (multi-baris, Enter tersimpan apa adanya) |
 | `posX`, `posY` | REAL, default 0 | Posisi di Board (ruang kanvas) — titik tengah kotak |
 | `mapX`, `mapY` | REAL, default 0 | Posisi node di Map — titik tengah node |
+| `scale` | REAL, default DB 1 | Ukuran kotak (migrasi 14–15, 2026-12-18): pengali tampilan label, rentang 0,5–3, diatur dari Layers |
 | `createdAt` | INTEGER | `System.currentTimeMillis()`; urutan load `ORDER BY createdAt ASC` |
 
 ### DAO — `DroidCanvasDao`
@@ -162,6 +164,7 @@ Semua akses Room dari ViewModel berjalan di `Dispatchers.IO`.
 | 11 → 12 | Tabel `edges` dibuat ulang: `fromKind`/`toKind`, FK ke `canvas_items` dibuang (Todo T5, 2026-11-19) |
 | 12 → 13 | Tabel `todos` dibuat ulang (tanpa `text`/`done`, `title` saja — todo lama direset) + tabel `todo_items` (K11, 2026-11-19) |
 | 13 → 14 | Tabel `text_boxes` (Text box langkah 7, X1, 2026-12-17) |
+| 14 → 15 | Kolom `scale` di `todos` + `text_boxes` (ukuran dari Layers, S1, 2026-12-18) |
 
 ## Berkas gambar — `filesDir`
 

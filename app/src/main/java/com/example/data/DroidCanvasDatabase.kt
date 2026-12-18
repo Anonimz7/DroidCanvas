@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Delete
@@ -134,6 +135,11 @@ data class Todo(
     val posY: Float = 0f,       // Y coordinate in canvas space (Board)
     val mapX: Float = 0f,       // X coordinate of the node in Map view (own layout, like CanvasItem.mapX)
     val mapY: Float = 0f,       // Y coordinate of the node in Map view (own layout, like CanvasItem.mapY)
+    // Ukuran kartu (2026-12-18): pengali tampilan kartu 220dp, diatur
+    // dari Layers seperti skala gambar; 1 = ukuran asal. Rentang
+    // 0.5..3 dijaga ViewModel. defaultValue DB wajib sama dengan
+    // MIGRATION_14_15 supaya skema Room cocok.
+    @ColumnInfo(defaultValue = "1") val scale: Float = 1f,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -185,6 +191,10 @@ data class TextBox(
     val posY: Float = 0f,       // Y titik tengah kotak di Board (ruang kanvas)
     val mapX: Float = 0f,       // X titik tengah node di Map (layout sendiri, seperti Todo.mapX)
     val mapY: Float = 0f,       // Y titik tengah node di Map (layout sendiri, seperti Todo.mapY)
+    // Ukuran kotak (2026-12-18): pengali tampilan label, diatur dari
+    // Layers seperti skala gambar; 1 = ukuran asal (batas lipat 280dp
+    // ikut terkali). Rentang 0.5..3 dijaga ViewModel.
+    @ColumnInfo(defaultValue = "1") val scale: Float = 1f,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -301,7 +311,7 @@ interface TextBoxDao {
     suspend fun deleteTextBoxesForBoard(boardId: Int)
 }
 
-@Database(entities = [Board::class, CanvasItem::class, Edge::class, Todo::class, TodoItem::class, TextBox::class], version = 14, exportSchema = false)
+@Database(entities = [Board::class, CanvasItem::class, Edge::class, Todo::class, TodoItem::class, TextBox::class], version = 15, exportSchema = false)
 abstract class DroidCanvasDatabase : RoomDatabase() {
     abstract fun droidCanvasDao(): DroidCanvasDao
     abstract fun edgeDao(): EdgeDao
@@ -551,6 +561,18 @@ abstract class DroidCanvasDatabase : RoomDatabase() {
             }
         }
 
+        // Ukuran todo/text box (2026-12-18): kolom `scale` di kedua
+        // tabel, diatur dari Layers seperti skala gambar. DEFAULT 1
+        // wajib: ALTER ADD COLUMN NOT NULL butuh default, dan
+        // @ColumnInfo(defaultValue = "1") di entitas membuat Room
+        // mengharapkan default yang sama persis.
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `todos` ADD COLUMN `scale` REAL NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `text_boxes` ADD COLUMN `scale` REAL NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getDatabase(context: Context): DroidCanvasDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -558,7 +580,7 @@ abstract class DroidCanvasDatabase : RoomDatabase() {
                     DroidCanvasDatabase::class.java,
                     "droid_canvas_database"
                 )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

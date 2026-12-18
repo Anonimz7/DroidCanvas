@@ -1825,6 +1825,22 @@ class DroidCanvasViewModel(
         }
     }
 
+    // Ukuran kartu todo dari Layers (2026-12-18): cermin skala gambar
+    // (geser = override in-memory, lepas = commit satu tulis DB), tanpa
+    // snapshot undo (todo belum ikut undo, T7). Rentang 0.5..3.
+    fun updateTodoScaleInMemory(todo: Todo, targetScale: Float) {
+        val updated = todo.copy(scale = targetScale.coerceIn(0.5f, 3f))
+        _todoOverrides.update { current -> current + (todo.id to updated) }
+    }
+
+    fun commitTodoScale(todo: Todo, targetScale: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = todo.copy(scale = targetScale.coerceIn(0.5f, 3f))
+            repository.updateTodo(updated)
+            _todoOverrides.update { current -> current - todo.id }
+        }
+    }
+
     // Baris di bawah judul todo (R1, K11): thin pass-throughs. Baris baru
     // selalu di bawah (createdAt); hapus baris tidak menyentuh judul,
     // garis, atau baris lain. No undo snapshot (T7, P4).
@@ -1911,6 +1927,21 @@ class DroidCanvasViewModel(
     fun deleteTextBox(textBox: TextBox) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteTextBox(textBox)
+        }
+    }
+
+    // Ukuran kotak text box dari Layers (2026-12-18): cermin
+    // updateTodoScaleInMemory / commitTodoScale.
+    fun updateTextBoxScaleInMemory(textBox: TextBox, targetScale: Float) {
+        val updated = textBox.copy(scale = targetScale.coerceIn(0.5f, 3f))
+        _textBoxOverrides.update { current -> current + (textBox.id to updated) }
+    }
+
+    fun commitTextBoxScale(textBox: TextBox, targetScale: Float) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = textBox.copy(scale = targetScale.coerceIn(0.5f, 3f))
+            repository.updateTextBox(updated)
+            _textBoxOverrides.update { current -> current - textBox.id }
         }
     }
 
