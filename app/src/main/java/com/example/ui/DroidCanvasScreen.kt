@@ -6900,8 +6900,119 @@ fun SidebarContent(
 
                                                             when (selectedSubTab) {
                                                                 "adjust" -> {
-                                                                    // Tab 1: Adjust controls (Scale, Rotation, Position D-pad)
+                                                                    // Tab 1: Adjust controls (Scale, Rotation)
                                                                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+// 1. Scale Card (2026-12-18, permintaan user: ukuran diatur dari
+// Layers, bukan Board/Map). Slider logaritmik karena rentang skala
+// 5%..1000% (clamp ViewModel 0.05..10) — slider linear membuat
+// ukuran kecil mustahil diatur presisi. Cermin kartu Rotation:
+// geser = in-memory, lepas = commit (satu snapshot undo).
+                                                                        Card(
+                                                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                                                            shape = RoundedCornerShape(12.dp),
+                                                                            modifier = Modifier.fillMaxWidth()
+                                                                        ) {
+                                                                            Column(
+                                                                                modifier = Modifier.padding(10.dp),
+                                                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                                            ) {
+                                                                                var localScale by remember(item.id) { mutableStateOf(item.scale) }
+                                                                                LaunchedEffect(item.scale) {
+                                                                                    localScale = item.scale
+                                                                                }
+                                                                                Row(
+                                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                                ) {
+                                                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                                                        Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                                                                        Text("Scale size", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                                                                    }
+                                                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                                                        Text(
+                                                                                            text = "${(localScale * 100).roundToInt()}%",
+                                                                                            style = MaterialTheme.typography.labelMedium,
+                                                                                            fontWeight = FontWeight.Bold,
+                                                                                            color = MaterialTheme.colorScheme.primary
+                                                                                        )
+                                                                                        IconButton(
+                                                                                            onClick = {
+                                                                                                localScale = 1f
+                                                                                                viewModel.commitItemScale(item, 1f)
+                                                                                            },
+                                                                                            modifier = Modifier.size(20.dp)
+                                                                                        ) {
+                                                                                            Icon(
+                                                                                                imageVector = Icons.Default.Refresh,
+                                                                                                contentDescription = "Reset Scale",
+                                                                                                modifier = Modifier.size(12.dp)
+                                                                                            )
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                Row(
+                                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                                ) {
+                                                                                    TextButton(
+                                                                                        onClick = {
+                                                                                            val nextScale = (localScale / 1.1f).coerceIn(0.05f, 10f)
+                                                                                            localScale = nextScale
+                                                                                            viewModel.commitItemScale(item, nextScale)
+                                                                                        },
+                                                                                        contentPadding = PaddingValues(0.dp),
+                                                                                        modifier = Modifier.size(width = 36.dp, height = 24.dp)
+                                                                                    ) {
+                                                                                        Text("-10%", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                                                    }
+                                                                                    Slider(
+                                                                                        value = kotlin.math.ln(localScale.coerceIn(0.05f, 10f)),
+                                                                                        onValueChange = {
+                                                                                            val nextScale = kotlin.math.exp(it).coerceIn(0.05f, 10f)
+                                                                                            localScale = nextScale
+                                                                                            viewModel.updateItemScaleInMemory(item, nextScale)
+                                                                                        },
+                                                                                        onValueChangeFinished = {
+                                                                                            viewModel.commitItemScale(item, localScale)
+                                                                                        },
+                                                                                        valueRange = kotlin.math.ln(0.05f)..kotlin.math.ln(10f),
+                                                                                        modifier = Modifier.weight(1f)
+                                                                                    )
+                                                                                    TextButton(
+                                                                                        onClick = {
+                                                                                            val nextScale = (localScale * 1.1f).coerceIn(0.05f, 10f)
+                                                                                            localScale = nextScale
+                                                                                            viewModel.commitItemScale(item, nextScale)
+                                                                                        },
+                                                                                        contentPadding = PaddingValues(0.dp),
+                                                                                        modifier = Modifier.size(width = 36.dp, height = 24.dp)
+                                                                                    ) {
+                                                                                        Text("+10%", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                                                                    }
+                                                                                }
+                                                                                Row(
+                                                                                    modifier = Modifier.fillMaxWidth(),
+                                                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                                                ) {
+                                                                                    listOf(0.25f, 0.5f, 1f, 2f, 4f).forEach { preset ->
+                                                                                        val isSelectedChip = (localScale * 100).roundToInt() == (preset * 100).roundToInt()
+                                                                                        AssistChip(
+                                                                                            onClick = {
+                                                                                                localScale = preset
+                                                                                                viewModel.commitItemScale(item, preset)
+                                                                                            },
+                                                                                            label = { Text("${(preset * 100).roundToInt()}%", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                                                                                            colors = AssistChipDefaults.assistChipColors(
+                                                                                                containerColor = if (isSelectedChip) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                                                                                labelColor = if (isSelectedChip) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                                            ),
+                                                                                            modifier = Modifier.height(26.dp)
+                                                                                        )
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
 // 2. Rotation Card
                                                                         Card(
                                                                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
