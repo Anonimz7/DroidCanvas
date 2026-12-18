@@ -5063,6 +5063,9 @@ fun SidebarContent(
     var layerTodoToDelete by remember { mutableStateOf<Todo?>(null) }
     var layerTextBoxToDelete by remember { mutableStateOf<TextBox?>(null) }
     var layerStrokeToDelete by remember { mutableStateOf<DrawingStroke?>(null) }
+    // Baris todo/text box yang dibuka kartu ukurannya (S4, ADR-030).
+    var expandedLayerTodoId by remember { mutableStateOf<Int?>(null) }
+    var expandedLayerTextBoxId by remember { mutableStateOf<Int?>(null) }
 
     // Active Tab State
     var selectedTab by remember { mutableStateOf(SidebarTab.BOARD) }
@@ -7513,14 +7516,16 @@ fun SidebarContent(
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable {
-                                                    onJumpToBoard()
-                                                    viewModel.centerOnCanvasPoint(todo.posX, todo.posY, viewportWidth, viewportHeight)
-                                                }
                                                 .testTag("layer_todo_${todo.id}")
                                         ) {
+                                          Column {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .clickable {
+                                                        onJumpToBoard()
+                                                        viewModel.centerOnCanvasPoint(todo.posX, todo.posY, viewportWidth, viewportHeight)
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
@@ -7568,7 +7573,35 @@ fun SidebarContent(
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 }
+                                                IconButton(
+                                                    onClick = {
+                                                        expandedLayerTodoId =
+                                                            if (expandedLayerTodoId == todo.id) null else todo.id
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                                        contentDescription = "Ukuran todo",
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .rotate(if (expandedLayerTodoId == todo.id) 180f else 0f)
+                                                    )
+                                                }
                                             }
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = expandedLayerTodoId == todo.id,
+                                                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                                                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                                            ) {
+                                                LayerScaleCard(
+                                                    scale = todo.scale,
+                                                    onScaleChange = { viewModel.updateTodoScaleInMemory(todo, it) },
+                                                    onScaleCommit = { viewModel.commitTodoScale(todo, it) },
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                          }
                                         }
                                     }
                                 }
@@ -7609,14 +7642,16 @@ fun SidebarContent(
                                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clickable {
-                                                    onJumpToBoard()
-                                                    viewModel.centerOnCanvasPoint(textBox.posX, textBox.posY, viewportWidth, viewportHeight)
-                                                }
                                                 .testTag("layer_text_box_${textBox.id}")
                                         ) {
+                                          Column {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .clickable {
+                                                        onJumpToBoard()
+                                                        viewModel.centerOnCanvasPoint(textBox.posX, textBox.posY, viewportWidth, viewportHeight)
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
@@ -7658,7 +7693,35 @@ fun SidebarContent(
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 }
+                                                IconButton(
+                                                    onClick = {
+                                                        expandedLayerTextBoxId =
+                                                            if (expandedLayerTextBoxId == textBox.id) null else textBox.id
+                                                    },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                                        contentDescription = "Ukuran text box",
+                                                        modifier = Modifier
+                                                            .size(18.dp)
+                                                            .rotate(if (expandedLayerTextBoxId == textBox.id) 180f else 0f)
+                                                    )
+                                                }
                                             }
+                                            androidx.compose.animation.AnimatedVisibility(
+                                                visible = expandedLayerTextBoxId == textBox.id,
+                                                enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+                                                exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()
+                                            ) {
+                                                LayerScaleCard(
+                                                    scale = textBox.scale,
+                                                    onScaleChange = { viewModel.updateTextBoxScaleInMemory(textBox, it) },
+                                                    onScaleCommit = { viewModel.commitTextBoxScale(textBox, it) },
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                                )
+                                            }
+                                          }
                                         }
                                     }
                                 }
@@ -7880,6 +7943,120 @@ fun SidebarContent(
                 }
             }
         }
+        }
+    }
+}
+
+// Kartu ukuran todo/text box di Layers (S4, ADR-030): cermin kartu
+// Scale size gambar (slider, -10%/+10% relatif, chip preset, reset
+// 100%), rentang linear 50%..300% — cukup sempit untuk linear, tidak
+// perlu logaritmik seperti gambar (5%..1000%). Geser = in-memory
+// (objek berubah langsung di Board/Map), lepas = commit.
+@Composable
+fun LayerScaleCard(
+    scale: Float,
+    onScaleChange: (Float) -> Unit,
+    onScaleCommit: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var localScale by remember(scale) { mutableStateOf(scale) }
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Default.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Scale size", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${(localScale * 100).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    IconButton(
+                        onClick = {
+                            localScale = 1f
+                            onScaleCommit(1f)
+                        },
+                        modifier = Modifier.size(20.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Reset Scale",
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = {
+                        val nextScale = (localScale / 1.1f).coerceIn(0.5f, 3f)
+                        localScale = nextScale
+                        onScaleCommit(nextScale)
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(width = 36.dp, height = 24.dp)
+                ) {
+                    Text("-10%", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+                Slider(
+                    value = localScale.coerceIn(0.5f, 3f),
+                    onValueChange = {
+                        localScale = it
+                        onScaleChange(it)
+                    },
+                    onValueChangeFinished = { onScaleCommit(localScale) },
+                    valueRange = 0.5f..3f,
+                    modifier = Modifier.weight(1f).testTag("layer_scale_slider")
+                )
+                TextButton(
+                    onClick = {
+                        val nextScale = (localScale * 1.1f).coerceIn(0.5f, 3f)
+                        localScale = nextScale
+                        onScaleCommit(nextScale)
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier.size(width = 36.dp, height = 24.dp)
+                ) {
+                    Text("+10%", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf(0.5f, 0.75f, 1f, 1.5f, 2f).forEach { preset ->
+                    val isSelectedChip = (localScale * 100).roundToInt() == (preset * 100).roundToInt()
+                    AssistChip(
+                        onClick = {
+                            localScale = preset
+                            onScaleCommit(preset)
+                        },
+                        label = { Text("${(preset * 100).roundToInt()}%", fontSize = 10.sp, fontWeight = FontWeight.Bold) },
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = if (isSelectedChip) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            labelColor = if (isSelectedChip) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.height(26.dp)
+                    )
+                }
+            }
         }
     }
 }
