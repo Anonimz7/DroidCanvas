@@ -1695,53 +1695,64 @@ fun TodoNodeCard(
         modifier = modifier
             .testTag("map_todo_node_${todo.id}")
     ) {
-        Card(
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-            border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            ),
+        // Kartu + port diskala SEBAGAI SATU kelompok (S3, ADR-030):
+        // port di dalam kelompok yang sama selalu persis di tepi kartu
+        // pada ukuran berapa pun. Port di luar kelompok menempel ke
+        // kotak layout induk, yang ukurannya bisa mentok batas layar
+        // saat node besar — port jadi masuk ke dalam kartu dan tidak
+        // simetris (laporan user 2026-12-18).
+        Box(
             modifier = Modifier
                 .scaledLayout(todo.scale)
                 .width(180.dp)
         ) {
-            TodoListContent(
-                todo = todo,
-                items = items,
-                onTitleClick = onTitleClick,
-                onRowClick = onRowClick,
-                onToggleItem = onToggleItem,
-                onAddClick = onAddClick
+            Card(
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TodoListContent(
+                    todo = todo,
+                    items = items,
+                    onTitleClick = onTitleClick,
+                    onRowClick = onRowClick,
+                    onToggleItem = onToggleItem,
+                    onAddClick = onAddClick
+                )
+            }
+            // Port kiri/kanan setinggi tengah judul (padding 10dp +
+            // setengah judul 24dp = 22dp dari atas kartu, minus
+            // setengah port 12dp; semuanya ikut terkali scale karena
+            // di dalam kelompok yang diskala).
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = (-6).dp, y = 16.dp)
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    .testTag("map_todo_port_left_${todo.id}")
+            )
+            // Right port — anchor for edge creation (fase 3); visual only here.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 6.dp, y = 16.dp)
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                    .testTag("map_todo_port_right_${todo.id}")
             )
         }
-        // Port kiri/kanan setinggi tengah judul (padding 10dp + setengah
-        // judul 24dp = 22dp dari atas kartu, terkali scale S3; ukuran
-        // port 12dp ikut terkali supaya sebanding dengan kartu).
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset(x = (-6f * todo.scale).dp, y = (16f * todo.scale).dp)
-                .size((12f * todo.scale).dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border((1.5f * todo.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
-                .testTag("map_todo_port_left_${todo.id}")
-        )
-        // Right port — anchor for edge creation (fase 3); visual only here.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = (6f * todo.scale).dp, y = (16f * todo.scale).dp)
-                .size((12f * todo.scale).dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surface)
-                .border((1.5f * todo.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
-                .testTag("map_todo_port_right_${todo.id}")
-        )
     }
 }
 
@@ -1763,16 +1774,20 @@ fun TextBoxNodeCard(
         modifier = modifier
             .testTag("map_text_box_node_${textBox.id}")
     ) {
+        // Kotak + port diskala sebagai satu kelompok, sama seperti
+        // TodoNodeCard (port selalu persis di tepi kotak).
         Box(
+            modifier = Modifier.scaledLayout(textBox.scale)
+        ) {
+          Box(
             modifier = Modifier
-                .scaledLayout(textBox.scale)
                 .widthIn(max = textBoxMaxWidth)
                 .background(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(12.dp)
                 )
                 .padding(horizontal = textBoxPaddingH, vertical = textBoxPaddingV)
-        ) {
+          ) {
             if (textBox.text.isEmpty()) {
                 Text(
                     text = "Teks kosong",
@@ -1789,28 +1804,29 @@ fun TextBoxNodeCard(
                 )
             }
         }
-        // Port kiri/kanan setinggi tengah kotak (tengah port persis di
-        // tepi kotak: geser setengah ukuran port ke luar; ukuran port
-        // 12dp ikut terkali scale S3 supaya sebanding dengan kotak).
-        Box(
+          // Port kiri/kanan setinggi tengah kotak (tengah port persis
+          // di tepi kotak: geser setengah ukuran port 12dp ke luar;
+          // ikut terkali scale karena di dalam kelompok yang diskala).
+          Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = (-6f * textBox.scale).dp)
-                .size((12f * textBox.scale).dp)
+                .offset(x = (-6).dp)
+                .size(12.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
-                .border((1.5f * textBox.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag("map_text_box_port_left_${textBox.id}")
-        )
-        Box(
+          )
+          Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .offset(x = (6f * textBox.scale).dp)
-                .size((12f * textBox.scale).dp)
+                .offset(x = 6.dp)
+                .size(12.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
-                .border((1.5f * textBox.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag("map_text_box_port_right_${textBox.id}")
-        )
+          )
+        }
     }
 }
