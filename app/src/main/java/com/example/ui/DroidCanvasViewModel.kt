@@ -2202,10 +2202,11 @@ class DroidCanvasViewModel(
             val itemRows = todoItems.value
             todoList.forEach { todo ->
                 val rowCount = itemRows.count { it.todoId == todo.id }
-                val nodeHeightPx = todoCardHeightDp(rowCount).value * density
+                // Ukuran node terkali scale todo (S3, ADR-030).
+                val nodeHeightPx = todoCardHeightDp(rowCount).value * density * todo.scale
                 val left = todo.mapX
                 val top = todo.mapY
-                val right = todo.mapX + nodeWidthPx
+                val right = todo.mapX + nodeWidthPx * todo.scale
                 val bottom = todo.mapY + nodeHeightPx
 
                 if (left < minX) minX = left
@@ -2219,8 +2220,8 @@ class DroidCanvasViewModel(
             // batas selalu memuat kotaknya, kadang agak longgar.
             textBoxList.forEach { textBox ->
                 if (textBox.mapX == 0f && textBox.mapY == 0f) return@forEach
-                val halfW = 140f * density
-                val halfH = 60f * density
+                val halfW = 140f * density * textBox.scale
+                val halfH = 60f * density * textBox.scale
                 val left = textBox.mapX - halfW
                 val top = textBox.mapY - halfH
                 val right = textBox.mapX + halfW
@@ -2247,10 +2248,11 @@ class DroidCanvasViewModel(
                 if (bottom > maxY) maxY = bottom
             }
             // Text box di Board (X5): posisi = titik tengah; perkiraan
-            // setengah ukuran maksimum yang sama seperti cabang Map.
+            // setengah ukuran maksimum yang sama seperti cabang Map,
+            // terkali scale (S3, ADR-030).
             textBoxList.forEach { textBox ->
-                val halfW = 140f * density
-                val halfH = 60f * density
+                val halfW = 140f * density * textBox.scale
+                val halfH = 60f * density * textBox.scale
                 val left = textBox.posX - halfW
                 val top = textBox.posY - halfH
                 val right = textBox.posX + halfW

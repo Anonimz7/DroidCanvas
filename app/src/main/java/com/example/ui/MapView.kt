@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -329,17 +330,22 @@ fun MapView(
             )
         } + todoList.map { todo ->
             val rows = itemRows.count { it.todoId == todo.id }
-            val cardH = with(density) { todoCardHeightDp(rows).toPx() }
+            // Ukuran dari Layers (S3, ADR-030): seluruh geometri node
+            // (lebar/tinggi/port) terkali scale, sama seperti render
+            // TodoNodeCard yang diskala layout-nya.
+            val cardH = with(density) { todoCardHeightDp(rows).toPx() } * todo.scale
             MapNode(
                 id = todo.id, kind = EdgeEndpointKind.TODO,
                 mapX = todo.mapX, mapY = todo.mapY,
-                widthPx = cardWidthPx,
+                widthPx = cardWidthPx * todo.scale,
                 heightPx = cardH,
                 cardHeightPx = cardH,
-                portYOffsetPx = with(density) { (todoCardPadding + todoTitleHeight / 2).toPx() }
+                portYOffsetPx = with(density) { (todoCardPadding + todoTitleHeight / 2).toPx() } * todo.scale
             )
         } + textBoxList.map { textBox ->
-            val (boxWidthPx, boxHeightPx) = textBoxSizePx(textBox.text)
+            val (measuredWidthPx, measuredHeightPx) = textBoxSizePx(textBox.text)
+            val boxWidthPx = measuredWidthPx * textBox.scale
+            val boxHeightPx = measuredHeightPx * textBox.scale
             val positioned = !(textBox.mapX == 0f && textBox.mapY == 0f)
             MapNode(
                 id = textBox.id, kind = EdgeEndpointKind.TEXTBOX,
@@ -1647,6 +1653,26 @@ fun TodoListContent(
     }
 }
 
+// Skala layout node Map (S3, ADR-030): isi diukur pada ukuran asalnya,
+// lalu dilaporkan sebesar scale kali dan digambar diskala dari
+// kiri-atas — jadi kotak layout, port, dan hit-test geometri
+// (buildNodes) semuanya sepakat pada ukuran berskala, tanpa mengubah
+// isi kartu (font/padding tetap, ikut membesar visual).
+private fun Modifier.scaledLayout(scale: Float): Modifier =
+    if (scale == 1f) this else layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        layout(
+            (placeable.width * scale).roundToInt(),
+            (placeable.height * scale).roundToInt()
+        ) {
+            placeable.placeWithLayer(0, 0) {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+        }
+    }
+
 // Todo node di Map (T5, K7; R1, K11): tampil seperti kartu todo di Board
 // (TodoListContent di atas), lebar node Map 180dp, tinggi ikut jumlah
 // baris, plus port di kiri/kanan setinggi tengah judul — jadi bisa jadi
@@ -1667,7 +1693,6 @@ fun TodoNodeCard(
 ) {
     Box(
         modifier = modifier
-            .width(180.dp)
             .testTag("map_todo_node_${todo.id}")
     ) {
         Card(
@@ -1680,7 +1705,9 @@ fun TodoNodeCard(
                 1.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             ),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .width(180.dp)
+                .scaledLayout(todo.scale)
         ) {
             TodoListContent(
                 todo = todo,
@@ -1692,11 +1719,12 @@ fun TodoNodeCard(
             )
         }
         // Port kiri/kanan setinggi tengah judul (padding 10dp + setengah
-        // judul 24dp = 22dp dari atas kartu, minus setengah port 12dp).
+        // judul 24dp = 22dp dari atas kartu, terkali scale S3, minus
+        // setengah port 12dp).
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(x = (-6).dp, y = 16.dp)
+                .offset(x = (-6).dp, y = (22f * todo.scale - 6f).dp)
                 .size(12.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
@@ -1707,7 +1735,7 @@ fun TodoNodeCard(
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = 6.dp, y = 16.dp)
+                .offset(x = 6.dp, y = (22f * todo.scale - 6f).dp)
                 .size(12.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
@@ -1738,6 +1766,7 @@ fun TextBoxNodeCard(
         Box(
             modifier = Modifier
                 .widthIn(max = textBoxMaxWidth)
+                .scaledLayout(textBox.scale)
                 .background(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(12.dp)
