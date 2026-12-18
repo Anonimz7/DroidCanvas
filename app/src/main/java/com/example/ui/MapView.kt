@@ -1706,8 +1706,8 @@ fun TodoNodeCard(
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             ),
             modifier = Modifier
-                .width(180.dp)
                 .scaledLayout(todo.scale)
+                .width(180.dp)
         ) {
             TodoListContent(
                 todo = todo,
@@ -1719,27 +1719,27 @@ fun TodoNodeCard(
             )
         }
         // Port kiri/kanan setinggi tengah judul (padding 10dp + setengah
-        // judul 24dp = 22dp dari atas kartu, terkali scale S3, minus
-        // setengah port 12dp).
+        // judul 24dp = 22dp dari atas kartu, terkali scale S3; ukuran
+        // port 12dp ikut terkali supaya sebanding dengan kartu).
         Box(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(x = (-6).dp, y = (22f * todo.scale - 6f).dp)
-                .size(12.dp)
+                .offset(x = (-6f * todo.scale).dp, y = (16f * todo.scale).dp)
+                .size((12f * todo.scale).dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .border((1.5f * todo.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag("map_todo_port_left_${todo.id}")
         )
         // Right port — anchor for edge creation (fase 3); visual only here.
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = 6.dp, y = (22f * todo.scale - 6f).dp)
-                .size(12.dp)
+                .offset(x = (6f * todo.scale).dp, y = (16f * todo.scale).dp)
+                .size((12f * todo.scale).dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .border((1.5f * todo.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag("map_todo_port_right_${todo.id}")
         )
     }
@@ -1765,8 +1765,8 @@ fun TextBoxNodeCard(
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = textBoxMaxWidth)
                 .scaledLayout(textBox.scale)
+                .widthIn(max = textBoxMaxWidth)
                 .background(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(12.dp)
@@ -1790,25 +1790,26 @@ fun TextBoxNodeCard(
             }
         }
         // Port kiri/kanan setinggi tengah kotak (tengah port persis di
-        // tepi kotak: geser setengah ukuran port 12dp ke luar).
+        // tepi kotak: geser setengah ukuran port ke luar; ukuran port
+        // 12dp ikut terkali scale S3 supaya sebanding dengan kotak).
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .offset(x = (-6).dp)
-                .size(12.dp)
+                .offset(x = (-6f * textBox.scale).dp)
+                .size((12f * textBox.scale).dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .border((1.5f * textBox.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag("map_text_box_port_left_${textBox.id}")
         )
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .offset(x = 6.dp)
-                .size(12.dp)
+                .offset(x = (6f * textBox.scale).dp)
+                .size((12f * textBox.scale).dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.surface)
-                .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                .border((1.5f * textBox.scale).dp, MaterialTheme.colorScheme.primary, CircleShape)
                 .testTag("map_text_box_port_right_${textBox.id}")
         )
     }
