@@ -1,0 +1,27 @@
+DroidCanvas — Changelog
+=======================
+
+Aturan versi:
+- Nomor versi teratas di file ini adalah versi aplikasi saat ini.
+- versionName di app/build.gradle.kts selalu sama dengan nomor versi teratas.
+- versionCode naik 1 setiap rilis, tidak pernah turun atau dipakai ulang.
+
+1.0 — 2026-12-26
+----------------
+Versi dasar (baseline). Keadaan aplikasi saat ini ditetapkan sebagai
+versi 1.0; penomoran sebelumnya (0.2.0, versionCode 1) tidak dilanjutkan.
+versionCode rilis ini: 2.
+
+Isi versi ini:
+- Kanvas tak terbatas: geser (pan) dan zoom bebas.
+- Manipulasi item: drag, pinch-zoom, rotasi lewat slider, flip
+  horizontal/vertikal.
+- Impor banyak gambar sekaligus, dukungan GIF animasi, crop, dan
+  grayscale per item.
+- Auto-arrange dengan 5 layout (grid, strip, column, radial, spread).
+- Undo/redo.
+- Simpan otomatis lokal (Room), tanpa akun.
+- Save/Open file proyek .dc: Save menimpa target yang sama, Save As,
+  dan Share.
+- Map view: graf node di atas papan dengan koneksi bertipe dan catatan.
+- Todo dan text box di kanvas, termasuk pengaturan ukurannya.

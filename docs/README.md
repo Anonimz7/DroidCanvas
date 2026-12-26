@@ -52,7 +52,7 @@ untuk pengaturan dan posisi kamera kanvas.
 | `DroidCanvasViewModel.kt` | 1.683 baris — seluruh state dan logika |
 | File sumber main | 17 file (9 Kotlin UI/data, 5 Java helper, 3 tema) |
 | Tabel Room | 2 (`boards`, `canvas_items`), versi DB 8 |
-| Versi aplikasi | 0.2.0 (versionCode 1), minSdk 24, targetSdk 36 |
+| Versi aplikasi | 1.0 (versionCode 2; lihat changelog.txt), minSdk 24, targetSdk 36 |
 | Tes | 4 file; hanya `StrokeOptimizerTest` yang menguji logika nyata |
 
 ## Cara membaca peta ini sebelum mengubah kode

@@ -25,7 +25,7 @@ Apa yang ada di `main` hari ini. Bagian ini menang atas bagian "Rencana" bila be
 
 ```
 DroidCanvas/
-├─ app/build.gradle.kts        # applicationId com.droidcanvas.app, v0.2.0, Room/Coil/Compose
+├─ app/build.gradle.kts        # applicationId com.droidcanvas.app, v1.0, Room/Coil/Compose
 ├─ gradle/libs.versions.toml    # katalog versi (sebagian entri tidak dipakai — lihat gaps.md G4)
 ├─ settings.gradle.kts         # satu modul: :app
 └─ app/src/main/

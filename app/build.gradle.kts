@@ -13,8 +13,10 @@ android {
     applicationId = "com.droidcanvas.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "0.2.0"
+    // versionName mengikuti versi teratas di changelog.txt;
+    // versionCode naik 1 setiap rilis (aturan lengkap di changelog.txt).
+    versionCode = 2
+    versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

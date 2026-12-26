@@ -161,6 +161,10 @@
   membingungkan.
 - **Arah:** Samakan skema (misalnya versionCode = 2 untuk 0.2.0 berikutnya) dan
   catat aturannya di sini.
+- **Selesai 2026-12-26:** keadaan saat itu ditetapkan sebagai versi 1.0
+  (versionCode 2). Aturan versi dicatat di `changelog.txt` di root repo:
+  versionName selalu sama dengan versi teratas changelog, versionCode naik
+  1 setiap rilis.
 
 ## G18 — Undo snapshot menyalin seluruh daftar item
 
